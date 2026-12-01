@@ -1,12 +1,20 @@
 // What people walk around: every building as it's drawn (not its plot), tree
 // trunks, boulders, stumps, woodsheds, racks and log piles, and the fences of
 // the pens. Shapes on the ground, in map coordinates, looked up by tile.
-import { TREE, type GameState } from '../sim/types';
+import { TREE, type Building, type GameState } from '../sim/types';
+import { broadleafAtTile } from './sprites';
 import { DECOR, type Decor } from './decor';
 import { jarsOf, placement, treeSpot } from './layout';
 
-export type Shape = { kind: 'circle'; x: number; y: number; r: number } | { kind: 'box'; x0: number; y0: number; x1: number; y1: number };
+export type Shape = { kind: 'circle'; x: number; y: number; r: number } | { kind: 'box'; x0: number; y0: number; x1: number; y1: number; b?: Building };
 
+/**
+ * How much room each kind of broadleaf takes, in tiles: its trunk, or for the low, spreading kinds
+ * (a hazel thicket, a willow's hanging branches) the whole of it, so nobody walks through the leaves.
+ */
+const BROADLEAF_ROOM: Record<string, number> = {
+  nat_oak_any_1x1: 0.16, 'nat_old-tree_any_1x1': 0.2, nat_hazel_any_1x1: 0.3, nat_willow_any_1x1: 0.27, 'nat_young-tree_any_1x1': 0.1,
+};
 /** Trunk (or rock) radius by kind of tree, in tiles. */
 const TRUNK: Record<number, number> = { [TREE.BROADLEAF]: 0.13, [TREE.PINE]: 0.11, [TREE.FRUIT]: 0.12, [TREE.BUSH]: 0.2, [TREE.BOULDER]: 0.32, [TREE.STUMP]: 0.12 };
 const PROP: Record<number, number> = { [DECOR.LOG]: 0.26, [DECOR.DEADWOOD]: 0.22, [DECOR.LOGPILE]: 0.24, [DECOR.WOODSHED]: 0.32, [DECOR.RACK]: 0.24 };
@@ -30,7 +38,8 @@ export class Obstacles {
       if (!t) continue;
       if ((map.growth?.[y * map.w + x] ?? 1) < 0.5 && t !== TREE.STUMP && t !== TREE.BOULDER) continue; // saplings
       const at = treeSpot(x, y);
-      this.add({ kind: 'circle', x: at.x, y: at.y, r: TRUNK[t] ?? 0.12 });
+      const r = t === TREE.BROADLEAF ? BROADLEAF_ROOM[broadleafAtTile(map, x, y, at.h)] ?? TRUNK[t] : TRUNK[t] ?? 0.12;
+      this.add({ kind: 'circle', x: at.x, y: at.y, r });
     }
     for (const d of decor.items) {
       const r = PROP[d.kind];
@@ -38,10 +47,10 @@ export class Obstacles {
     }
     for (const b of s.buildings) {
       if (b.removed || OPEN.has(b.kind)) continue;
-      if (!b.built || b.kind === 'pen') { this.add({ kind: 'box', x0: b.x + 0.04, y0: b.y + 0.04, x1: b.x + b.w - 0.04, y1: b.y + b.h - 0.04 }); continue; }
+      if (!b.built || b.kind === 'pen') { this.add({ kind: 'box', x0: b.x + 0.04, y0: b.y + 0.04, x1: b.x + b.w - 0.04, y1: b.y + b.h - 0.04, b: b.kind === 'pen' ? undefined : b }); continue; }
       const p = placement(b);
       if (b.kind === 'hearth') { this.add({ kind: 'circle', x: p.cx, y: p.cy, r: Math.max(p.hx, p.hy) * 0.8 }); continue; }
-      this.add({ kind: 'box', x0: p.cx - p.hx * 0.92, y0: p.cy - p.hy * 0.92, x1: p.cx + p.hx * 0.92, y1: p.cy + p.hy * 0.92 });
+      this.add({ kind: 'box', x0: p.cx - p.hx * 0.92, y0: p.cy - p.hy * 0.92, x1: p.cx + p.hx * 0.92, y1: p.cy + p.hy * 0.92, b });
       for (const j of jarsOf(b)) this.add({ kind: 'circle', x: j.x, y: j.y, r: 0.11 });
     }
   }
@@ -64,6 +73,11 @@ export class Obstacles {
       if (c) for (const sh of c) if (!out.includes(sh)) out.push(sh);
     }
     return out;
+  }
+
+  /** The buildings' shapes on or next to the tile at (x, y) (for drawing order). */
+  buildingsNear(x: number, y: number): { x0: number; y0: number; x1: number; y1: number; b: Building }[] {
+    return this.near(x, y).filter((sh): sh is Extract<Shape, { kind: 'box' }> & { b: Building } => sh.kind === 'box' && !!sh.b);
   }
 
   /** Whether someone of radius r standing at (x, y) would be inside something. */

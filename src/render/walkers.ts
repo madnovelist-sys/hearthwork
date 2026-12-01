@@ -272,6 +272,8 @@ export class Walkers {
         continue;
       }
       w.vx = 0; w.vy = 0;
+      // Standing somewhere that's become solid (a building finished round them): step out of it.
+      if (!w.inside && w.alpha > 0.3 && this.obstacles.blocked(w.x, w.y, BODY * 0.5)) ({ x: w.x, y: w.y } = this.obstacles.pushOut(w.x, w.y, BODY));
       // Going in: up to the door of the house as it stands, then gone.
       const step = w.inside && w.doorstep && w.alpha > 0.05 ? w.doorstep : undefined;
       if (step) {

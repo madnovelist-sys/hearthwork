@@ -140,7 +140,7 @@ Notes on the current sheets (batches 16, 23, 24 and 25):
 - The fishing, net, hunting, chopping and hammering loops in `_drafts/people/` are tools laid over walking frames, so they aren't used.
 - `draw-water` is painted on a man in a blue tunic rather than the crafter's apron, so it's only used for `crafter-man`.
 
-Skin is the person's own, one of the costume sheet's seven tones: the game finds each sheet's painted skin (the face by its hue, hands and legs by their close colour) and shifts it to the person's tone, keeping the painting's warm light.
+Skin is the person's own, one of the costume sheet's seven tones: the game finds each sheet's painted skin (the face by its hue, hands and legs by their close colour) and shifts it toward the person's tone, keeping the painting's warm light. Because skin can't be told reliably from clothes, hair and wood in these paintings by colour, the shift is at most one shade from how the villager is painted (so a face never ends up much darker than the arms), until there are painted skin masks (`masks/<role>_<sheet>_skin.png`, the sheet with bare skin in flat magenta; see BRIEFS-GEMINI.md, job D).
 
 Each person's card shows them a size bigger, facing you, with their family's mark. Until the sheets load, the code-drawn figures after the costume sheet stand in. The old four-direction sheets are in `_retired/people-4dir/`.
 

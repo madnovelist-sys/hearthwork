@@ -245,7 +245,11 @@ function keep(key: string, img: HTMLImageElement | HTMLCanvasElement) {
 function tonedSheet(role: Role, kind: SheetKind, size: number, tone: number, flip: boolean): HTMLImageElement | HTMLCanvasElement {
   const sheet = sheets.get(`${role}:${kind}:${size}`)!;
   const skin = skinFor(role);
-  const t = ((tone % SKIN.length) + SKIN.length) % SKIN.length;
+  const want = ((tone % SKIN.length) + SKIN.length) % SKIN.length;
+  // At most a shade either way from the painted skin: telling skin from clothes in a painting is
+  // unsure, and a big shift would leave a dark face over pale arms. (Painted skin masks will lift
+  // this; see art/BRIEFS-GEMINI.md, job D.)
+  const t = skin.tone < 0 ? want : Math.max(skin.tone - 1, Math.min(skin.tone + 1, want));
   const key = `${role}:${kind}:${size}:${t === skin.tone || skin.tone < 0 ? '' : t}:${flip ? 'm' : ''}`;
   const hit = toned.get(key);
   if (hit) {
@@ -325,7 +329,8 @@ function skinWeights(data: Uint8ClampedArray, w: number, h: number, size: number
             const [hh, ss] = hsv(data[i], data[i + 1], data[i + 2]);
             let dh = Math.abs(hh - rh);
             if (dh > 180) dh = 360 - dh;
-            if (L >= 0.5 && L <= 1.9 && ss >= 0.22) k = clamp01((16 - dh) / 8) * clamp01((0.35 - Math.abs(ss - rs)) / 0.1) * clamp01((L - 0.5) / 0.2);
+            // (Close to the face's own lightness: darker or paler warm colours here are hair.)
+            if (L >= 0.72 && L <= 1.35 && ss >= 0.22) k = clamp01((16 - dh) / 8) * clamp01((0.35 - Math.abs(ss - rs)) / 0.1) * clamp01((L - 0.72) / 0.12) * clamp01((1.35 - L) / 0.12);
           } else if (L >= 0.45 && L <= 1.4) {
             const s = data[i] + data[i + 1] + data[i + 2] + 1;
             const d = Math.hypot(data[i] / s - ref[0] / rsum, data[i + 1] / s - ref[1] / rsum, data[i + 2] / s - ref[2] / rsum);

@@ -7,7 +7,7 @@ import { C, GRASS_BY_SEASON, mix, shade } from './palette';
 import { costumeOf, drawFigure, rolesOf, sizeFor } from './figures';
 import { citizensReady, drawCitizen, facesUs, handsOf, hasSheet, roleFor, type SheetKind } from './citizens';
 import { drawItem, itemHeight, type Item } from './items';
-import { TREE_KEY, broadleafKind, buildingSprite, graveSprite, hasBuildingArt, onArtChange, realSprite, scaffoldSprite, treeSprite, type Sprite } from './sprites';
+import { TREE_KEY, broadleafAtTile, buildingSprite, graveSprite, hasBuildingArt, onArtChange, realSprite, scaffoldSprite, treeSprite, type Sprite } from './sprites';
 import { STOOP_MS, Walkers, type Walker } from './walkers';
 import { fieldsAsleep, indoorShare, snowOnGround } from '../sim/weather';
 import { Fauna, drawAnimal, drawBirds } from './fauna';
@@ -622,22 +622,32 @@ export class Renderer {
     return this.food.days;
   }
 
-  private standingDepth(s: GameState, x: number, y: number, bias: number): number {
-    let depth = x + y + bias;
-    const { map } = s;
-    const tx = Math.floor(x), ty = Math.floor(y);
-    for (const [ox, oy] of [[-1, 0], [0, -1], [-1, -1], [-2, 0], [0, -2]]) {
-      const bx = tx + ox, by = ty + oy;
-      if (bx < 0 || by < 0 || bx >= map.w || by >= map.h) continue;
-      const occ = map.occ[by * map.w + bx];
-      if (!occ) continue;
-      const b = s.buildings[occ - 1];
-      if (!b || b.removed || b.kind === 'field' || b.kind === 'bridge' || b.kind === 'graveyard' || b.kind === 'pen') continue;
-      // Only if they're beside it (east or south of it, not behind it).
-      if (x < b.x + b.w && y < b.y + b.h) continue;
-      depth = Math.max(depth, b.x + b.w + b.y + b.h + 0.05);
+  /**
+   * Where someone (or something) standing at (x, y) comes in the drawing order: by where they
+   * stand, but always in front of a building whose walls are behind them (they're south or east of
+   * it, as it's drawn) and behind one whose walls are in front of them.
+   */
+  private standingDepth(_s: GameState, x: number, y: number, bias: number): number {
+    const depth = x + y + bias;
+    let lo = -Infinity, hi = Infinity;
+    const sx = x - y;
+    for (const box of this.walkers.obstacles.buildingsNear(x, y)) {
+      // Only a building they overlap on screen (from its left corner to its right, give or take
+      // their own width) decides anything: one off to the side has no bearing on them.
+      if (sx < box.x0 - box.y1 - 0.25 || sx > box.x1 - box.y0 + 0.25) continue;
+      const d = this.buildingDepth(box.b);
+      if (x >= box.x1 - 0.02 || y >= box.y1 - 0.02) lo = Math.max(lo, d + 0.01);
+      else if (x <= box.x0 + 0.02 || y <= box.y0 + 0.02) hi = Math.min(hi, d - 0.01);
     }
-    return depth;
+    if (lo <= hi) return Math.min(hi, Math.max(lo, depth));
+    return (lo + hi) / 2;
+  }
+
+  /** Where a building comes in the drawing order: the front corner of its walls as drawn. */
+  private buildingDepth(b: Building): number {
+    if (!b.built) return b.x + b.w + b.y + b.h;
+    const p = placement(b);
+    return p.cx + p.hx + p.cy + p.hy;
   }
 
   /** Half a tile, cut along its diagonal: the half nearest the corner at (x + cx/2 + 0.5, y + cy/2 + 0.5). */
@@ -728,14 +738,7 @@ export class Renderer {
     const i = y * s.map.w + x;
     let k = this.kinds.get(i);
     if (k === undefined) {
-      let wet = false;
-      for (let dy = -2; dy <= 2 && !wet; dy++) for (let dx = -2; dx <= 2 && !wet; dx++) {
-        const tx = x + dx, ty = y + dy;
-        if (tx < 0 || ty < 0 || tx >= s.map.w || ty >= s.map.h) continue;
-        const tr = s.map.terrain[ty * s.map.w + tx];
-        wet = tr === TERRAIN.WATER || tr === TERRAIN.DEEP;
-      }
-      k = broadleafKind(h, wet);
+      k = broadleafAtTile(s.map, x, y, h);
       this.kinds.set(i, k);
     }
     return k;
@@ -767,7 +770,8 @@ export class Renderer {
         const fit = young * size;
         const bend = (TREE_BEND[t] ?? 0) * (young < 1 ? 1.6 - young * 0.6 : 1) * sway(x, y, now, ((h >>> 18) % 100) / 100);
         const sprite = this.treeTintImpl(treeSprite(t, winter ? 3 : season, v, kind), (h >>> 26) % 4);
-        list.push({ depth: x + y + 2 + ox + oy, kind: 'sprite', sprite, gx: x + 1 + ox, gy: y + 1 + oy, fit, bend, flip: ((h >>> 9) & 1) === 1 });
+        // In the drawing order by its trunk (someone just in front of the trunk is in front of the tree).
+        list.push({ depth: spot.x + spot.y + 0.45, kind: 'sprite', sprite, gx: x + 1 + ox, gy: y + 1 + oy, fit, bend, flip: ((h >>> 9) & 1) === 1 });
       }
     }
     // Low plants, rocks and logs: the day's scenery.
@@ -778,7 +782,8 @@ export class Renderer {
       if (!sprite) continue;
       const gx = d.x + 1 + d.dx, gy = d.y + 1 + d.dy;
       const bend = (DECOR_BEND[d.kind] ?? 0) * sway(d.x, d.y, now, d.dx + 0.5);
-      list.push({ depth: gx + gy, kind: 'sprite', sprite, gx, gy, flip: d.flip, bend });
+      // (By where it stands, the middle of its patch, like the trees.)
+      list.push({ depth: gx + gy - 1 + 0.45, kind: 'sprite', sprite, gx, gy, flip: d.flip, bend });
     }
     const snowy = snowOnGround(s);
     for (const b of s.buildings) {
@@ -814,7 +819,7 @@ export class Renderer {
       const at = b.built ? placement(b) : { scale: 1, cx: b.x + b.w / 2, cy: b.y + b.h / 2 };
       const fit = (sprite.tiles && sprite.tiles !== b.w ? b.w / sprite.tiles : 1) * at.scale;
       const gx = at.cx + (b.w / 2) * at.scale, gy = at.cy + (b.h / 2) * at.scale;
-      const depth = b.kind === 'graveyard' || b.kind === 'pen' ? b.x + b.y + 0.5 : gx + gy; // low enclosures sit under what's inside them
+      const depth = b.kind === 'graveyard' || b.kind === 'pen' ? b.x + b.y + 0.5 : this.buildingDepth(b); // low enclosures sit under what's inside them
       list.push({ depth, kind: 'sprite', sprite, gx, gy, b, fit: fit === 1 ? undefined : fit, flip: east || undefined });
       // Big storage jars by the door: full, lids tied on, while there's food put by; as the stores
       // run down, one after another stands open and empty.

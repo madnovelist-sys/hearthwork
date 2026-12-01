@@ -99,3 +99,17 @@ To see whether Gemini can keep a character exactly the same while changing their
 > Edit this picture: the same woman, in the same pose and the same place on the canvas, with exactly the same face, hair, skin and proportions, now dressed for winter: a thick brown wool cloak with a hood (hood down, resting on her shoulders), wrapped round her, and wool leg wraps. Everything else stays as it is. Flat magenta #FF00FF background.
 
 Save it as `chr_farmer-woman_bronze_winter_v01_master.png`. If it keeps her identity well, winter clothes for the walking sheets can come next (from Gemini or ChatGPT, whichever does it better).
+
+---
+
+## Job D: Skin masks for the villagers
+
+Every villager can have any of seven skin tones, so the game recolours the painted skin. It can't reliably tell skin from clothes, hair and wood in these paintings (they share the same warm colours), so for now each villager stays within one shade of how they're painted. A mask per sheet fixes that: the same sheet, with all bare skin painted flat magenta.
+
+For each sheet, attach it from `art/people/96/` and paste:
+
+> Edit this sprite sheet. Paint every area of **bare skin** in flat, solid magenta #FF00FF: faces, ears, necks, arms, hands, legs and bare feet, in every figure on the sheet. Leave **everything else exactly as it is**: hair, beards, eyebrows, eyes and mouths, clothes, belts, jewellery, shoes, staffs and bags keep their own colours. The canvas size, the grid of frames, and every figure's position and outline must stay identical. Put it on a plain white background.
+
+Save each as `<the sheet's name>_skin.png` (so `farmer_walk.png` gives `farmer_walk_skin.png`), and send them in a zip; they go in `art/people/masks/`. Do the **walk** and **carry** sheets first, in this order: `farmer`, `farmer-woman`, `crafter`, `crafter-man`, `child`, `girl`, `elder`, `elder-woman`, then `leader`, `leader-man`, `merchant`, `merchant-woman`, `priest`, `priest-man`; then the **stoop** sheets.
+
+**Check before saving:** the eyes and mouths must not be magenta, and the clothes must be untouched. If Gemini redraws the figures (they shift, change pose or lose detail), ask again: "Don't redraw anything; only paint the skin magenta."

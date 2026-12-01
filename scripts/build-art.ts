@@ -163,6 +163,50 @@ function cleanSheet(data: Buffer, W: number, H: number, cell: number) {
       for (const i of kill) data[i * 4 + 3] = 0;
     }
   }
+  // Background seen through a gap inside the figure (between a staff and a robe, an arm and the
+  // body): patches of neutral, near-pure white the flood above can't reach, with the pale blend
+  // a pixel round them. (Painted whites, hair, cream cloth and highlights, are warmer or smaller.)
+  {
+    const bw = (i: number) => {
+      const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
+      return data[i * 4 + 3] > 100 && Math.min(r, g, b) >= 232 && Math.max(r, g, b) - Math.min(r, g, b) <= 16;
+    };
+    const done = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) {
+      if (done[i] || !bw(i)) continue;
+      const cx = (((i % W) / cell) | 0) * cell, cy = ((((i / W) | 0) / cell) | 0) * cell;
+      const patch = [i];
+      done[i] = 1;
+      for (let k = 0; k < patch.length; k++) {
+        const x = patch[k] % W, y = (patch[k] / W) | 0;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < cx || ny < cy || nx >= cx + cell || ny >= cy + cell) continue;
+          const j = ny * W + nx;
+          if (done[j] || !bw(j)) continue;
+          done[j] = 1;
+          patch.push(j);
+        }
+      }
+      if (patch.length < 6) continue;
+      for (const j of patch) data[j * 4 + 3] = 0;
+      // Two pixels round it, the pale blend of white into the staff or cloth.
+      let ring = patch;
+      for (let step = 0; step < 2; step++) {
+        const next: number[] = [];
+        for (const j of ring) {
+          const x = j % W, y = (j / W) | 0;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = x + dx, ny = y + dy;
+            if (nx < cx || ny < cy || nx >= cx + cell || ny >= cy + cell) continue;
+            const n = ny * W + nx, r = data[n * 4], g = data[n * 4 + 1], b = data[n * 4 + 2];
+            if (data[n * 4 + 3] && Math.min(r, g, b) >= 180 && Math.max(r, g, b) - Math.min(r, g, b) <= 35) { data[n * 4 + 3] = 0; next.push(n); }
+          }
+        }
+        ring = next;
+      }
+    }
+  }
   // Islands: keep each frame's biggest piece and anything at least an eighth its size.
   const label = new Int32Array(W * H);
   for (let cy = 0; cy < H; cy += cell) for (let cx = 0; cx < W; cx += cell) {

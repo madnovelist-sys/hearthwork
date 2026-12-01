@@ -3,7 +3,7 @@
 // from ChatGPT and the code-drawn placeholders work the same way, so art can
 // replace a placeholder one asset at a time.
 import { C, mix, shade } from './palette';
-import type { BuildingKind, Era } from '../sim/types';
+import { TERRAIN, type BuildingKind, type Era, type MapData } from '../sim/types';
 import { addTexture } from './ground';
 import { addCitizenSheet, setCarryShift, type Role } from './citizens';
 import { addAnimalArt } from './animal-art';
@@ -1070,6 +1070,18 @@ export function broadleafKind(h: number, wet: boolean): string {
   let r = ((h >>> 11) % 1000) / 1000 * total;
   for (const k of kinds) { r -= k.weight; if (r < 0) return k.key; }
   return kinds[0].key;
+}
+
+/** Which kind of broadleaf stands on a tile: willows and alders where there's water within two tiles. */
+export function broadleafAtTile(map: MapData, x: number, y: number, h: number): string {
+  let wet = false;
+  for (let dy = -2; dy <= 2 && !wet; dy++) for (let dx = -2; dx <= 2 && !wet; dx++) {
+    const tx = x + dx, ty = y + dy;
+    if (tx < 0 || ty < 0 || tx >= map.w || ty >= map.h) continue;
+    const tr = map.terrain[ty * map.w + tx];
+    wet = tr === TERRAIN.WATER || tr === TERRAIN.DEEP;
+  }
+  return broadleafKind(h, wet);
 }
 
 export function treeSprite(type: number, season: number, variant: number, kind?: string): Sprite {

@@ -122,8 +122,9 @@ export function placement(b: Building): Placement {
     scale,
     cx: b.x + b.w / 2 + ox,
     cy: b.y + b.h / 2 + oy,
-    hx: (b.w / 2) * Math.min(1, scale),
-    hy: (b.h / 2) * Math.min(1, scale),
+    // (As drawn: a home sized to its door may stand a little bigger than its plot.)
+    hx: (b.w / 2) * scale,
+    hy: (b.h / 2) * scale,
   };
   if (cache.size > 5000) cache.clear();
   cache.set(key, p);
