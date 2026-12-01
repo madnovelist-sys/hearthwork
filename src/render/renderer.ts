@@ -5,8 +5,8 @@ import { seasonIndex, seasonProgress } from '../sim/world';
 import { hashString } from '../sim/rng';
 import { C, GRASS_BY_SEASON, mix, shade } from './palette';
 import { costumeOf, drawFigure, rolesOf, sizeFor } from './figures';
-import { citizensReady, drawCitizen, facesUs, handsOf, hasSheet, roleFor, type SheetKind } from './citizens';
-import { drawItem, itemHeight, type Item } from './items';
+import { citizensReady, drawCitizen, facesRight, facesUs, handsOf, hasSheet, roleFor, type SheetKind } from './citizens';
+import { drawItem, hasArt, itemHeight, type Item } from './items';
 import { TREE_KEY, broadleafAtTile, buildingSprite, graveSprite, hasBuildingArt, onArtChange, realSprite, scaffoldSprite, treeSprite, type Sprite } from './sprites';
 import { STOOP_MS, Walkers, type Walker } from './walkers';
 import { fieldsAsleep, indoorShare, snowOnGround } from '../sim/weather';
@@ -21,6 +21,8 @@ import { PERSON_PX, decideFacing, jarsOf, placement, resetPlacements, treeSpot }
 import { consumption } from '../sim/economy';
 import { sway, windStrength } from './wind';
 import type { Selection } from '../game/store';
+import { bonfireGlow, drawHeld as drawHeldProp, drawProp, lampGlow, ripple, type Glyph, type PropKind } from './props';
+import type { Staged } from './stage';
 
 const BASE_TW = 64; // tile width in CSS px at zoom 1
 export const MIN_ZOOM = 0.25;
@@ -35,7 +37,12 @@ type Drawable =
   | { depth: number; kind: 'deck'; x: number; y: number; alongX: boolean }
   | { depth: number; kind: 'walker'; id: number }
   | { depth: number; kind: 'item'; item: Item; x: number; y: number; alpha: number }
-  | { depth: number; kind: 'animal'; key: string };
+  | { depth: number; kind: 'animal'; key: string }
+  // Happenings: things set out for them, a bier, lamps on the water, rings where a stone went in.
+  | { depth: number; kind: 'prop'; prop: PropKind; x: number; y: number; lit?: boolean; flip?: boolean; seed: number }
+  | { depth: number; kind: 'bier'; x: number; y: number; up: number; burn: number; seed: number }
+  | { depth: number; kind: 'lamp'; x: number; y: number; alpha: number; seed: number }
+  | { depth: number; kind: 'ripple'; x: number; y: number; t: number };
 
 /** How long each frame of a work loop shows (ms). */
 const WORK_FRAME: Record<string, number> = { reap: 260, hoe: 290, 'draw-water': 320 };
@@ -859,6 +866,7 @@ export class Renderer {
       if (!a.visible) continue;
       list.push({ depth: this.standingDepth(s, a.x, a.y, 0.45), kind: 'animal', key: a.key });
     }
+    for (const st of this.walkers.stage.staged.values()) this.stageDrawables(s, st, list, now);
     list.sort((a, b) => a.depth - b.depth);
     this.drawn = list;
   }
@@ -909,6 +917,33 @@ export class Renderer {
       if (held && (t < 0.12 || t > 0.9)) return { kind: 'carry', frame: 1, dip: 0, reach: 0, held };
       const frame = t < 0.15 ? 0 : t < 0.32 ? 1 : t < 0.62 ? 2 : t < 0.88 ? 3 : 0;
       return { kind: 'stoop', frame, dip: 0, reach, held };
+    }
+    // A part in a happening: its painted pose if there is one, else the nearest pose there is.
+    const part = w.scene?.there ? this.walkers.stage.partOf(w.id) : undefined;
+    if (part && !act) {
+      const loop = (kind: SheetKind, ms: number) => ({ kind, frame: Math.floor(now / ms + w.id * 0.37) % 4, dip: 0, reach: 0 });
+      if (part.act === 'dance' && hasSheet(role, 'dance')) return loop('dance', 220);
+      if (part.act === 'climb') {
+        if (hasSheet(role, 'climb')) return loop('climb', 260);
+        if (hasSheet(role, 'carry')) return { kind: 'carry', frame: w.moving ? step : 1, dip: 0, reach: 0 };
+      }
+      if (!w.moving) {
+        switch (part.act) {
+          case 'crouch':
+            if (part.held !== 'lamp' && hasSheet(role, 'sit')) return loop('sit', 1100);
+            if (hasSheet(role, 'kneel')) return loop('kneel', 420);
+            if (hasSheet(role, 'stoop')) return { kind: 'stoop', frame: 2, dip: 0, reach: 0 };
+            break;
+          case 'mourn': if (hasSheet(role, 'mourn')) return loop('mourn', 800); break;
+          case 'drum': if (hasSheet(role, 'drum')) return loop('drum', 160); break;
+          case 'paint':
+            if (hasSheet(role, 'paint')) return loop('paint', 380);
+            if (hasSheet(role, 'carry')) return { kind: 'carry', frame: 1, dip: 0, reach: 0 };
+            break;
+          case 'talk': { const k: SheetKind = part.bubble === '!' ? 'argue' : 'talk'; if (hasSheet(role, k)) return loop(k, 520); break; }
+          case 'stand': if (hasSheet(role, 'idle')) return loop('idle', 900); break;
+        }
+      }
     }
     if (act?.kind === 'work' && hasSheet(role, act.sheet)) {
       return { kind: act.sheet, frame: Math.floor((now - act.start) / WORK_FRAME[act.sheet]) % 4, dip: 0, reach: 0 };
@@ -1131,6 +1166,24 @@ export class Renderer {
         drawItem(g, d.item, c.x, c.y, tw / 64 * PERSON_PX, this.dpr, Math.max(0, d.alpha));
         continue;
       }
+      if (d.kind === 'prop' || d.kind === 'bier' || d.kind === 'lamp' || d.kind === 'ripple') {
+        const c = this.toScreen(d.x, d.y);
+        if (c.x < -60 || c.x > this.w + 60 || c.y < -20 || c.y > this.h + 120) continue;
+        const u = tw / 64 * PERSON_PX;
+        if (d.kind === 'prop') drawProp(g, d.prop, c.x, c.y, u, this.dpr, now, { lit: d.lit, flip: d.flip, seed: d.seed, dark: this.night > 0.4 });
+        else if (d.kind === 'lamp') lampGlow(g, c.x, c.y, u, now, d.seed, d.alpha);
+        else if (d.kind === 'ripple') ripple(g, c.x, c.y, u, d.t);
+        else {
+          drawProp(g, 'bier', c.x, c.y - d.up * u, u, this.dpr, now);
+          if (d.burn > 0) {
+            const was = g.globalAlpha;
+            g.globalAlpha = Math.min(1, d.burn);
+            drawProp(g, 'bonfire', c.x, c.y, u * 0.8, this.dpr, now, { seed: d.seed, dark: this.night > 0.4 });
+            g.globalAlpha = was;
+          }
+        }
+        continue;
+      }
       if (d.kind === 'animal') {
         const a = this.fauna.list.get(d.key);
         if (!a) continue;
@@ -1156,9 +1209,13 @@ export class Renderer {
       // smaller already; little ones a bit smaller still). Four steps to a stride; elders step slower.
       const height = tw / 64 * PERSON_PX * (age < 8 ? 0.85 : age >= 12 && age < 16 ? 0.92 : 1);
       let painted = false;
+      // Off the ground: up a tree, or a hop in the dance (the shadow stays on the ground).
+      const ground = c.y;
+      c.y -= (w.lift ?? 0) * height;
+      const part = w.scene?.there ? this.walkers.stage.partOf(d.id) : undefined;
       if (citizensReady()) {
         g.fillStyle = 'rgba(62,58,79,0.28)';
-        g.beginPath(); g.ellipse(c.x, c.y, 4.2 * k, 1.9 * k, 0, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.ellipse(c.x, ground, 4.2 * k * (1 - Math.min(0.5, w.lift ?? 0)), 1.9 * k * (1 - Math.min(0.5, w.lift ?? 0)), 0, 0, Math.PI * 2); g.fill();
         const role = roleFor(p, age, roles);
         const pose = this.poseOf(w, role, now);
         // What they hold in front of them: in front of them on screen if they face us, else behind.
@@ -1180,6 +1237,19 @@ export class Renderer {
       }
       // Talking: a little speech bubble, passed back and forth between them (close up only).
       if (w.task?.kind === 'chat' && !w.moving && tw >= 70) this.drawTalk(c.x, c.y - height * 1.02, w.id, w.task.with, now, tw / 64);
+      // Their part in a happening: something held (a drum, a straw mask, a baby, a lamp), and
+      // something said (a riddle, a song, angry words), in turns with the others.
+      if (part) {
+        const f = facesRight(w.dir) ? 1 : -1;
+        const crouched = part.act === 'crouch';
+        const u = tw / 64 * PERSON_PX;
+        const t = now - (w.scene?.since ?? now);
+        if (part.held === 'mask' && facesUs(w.dir)) drawHeldProp(g, 'mask', c.x + f * height * 0.02, c.y - height * 0.86, u, this.dpr, now, d.id);
+        else if (part.held === 'drum') drawHeldProp(g, 'drum', c.x + f * height * 0.15, c.y - height * 0.5, u, this.dpr, now, d.id);
+        else if (part.held === 'baby') drawHeldProp(g, 'baby', c.x + f * height * 0.05, c.y - height * 0.52, u, this.dpr, now, d.id);
+        else if (part.held === 'lamp' && t < 6500) drawHeldProp(g, 'lamp', c.x + f * height * 0.2, c.y - height * (crouched ? 0.05 : 0.4), u, this.dpr, now, d.id);
+        if (part.bubble && tw >= 60 && !w.moving) this.drawSaying(c.x, c.y - height * (crouched ? 0.75 : 1.02), d.id, part.hid, part.bubble, now, tw / 64);
+      }
       // A fisher's line, out to a float on the water.
       if (w.task?.kind === 'fish' && w.act?.kind !== 'stoop') {
         const f = this.toScreen(w.task.fx, w.task.fy);
@@ -1193,6 +1263,89 @@ export class Renderer {
       }
       g.globalAlpha = 1;
     }
+  }
+
+  /** What a happening sets out: its props, the bier (carried, or at rest), lamps, ripples. */
+  private stageDrawables(s: GameState, st: Staged, list: Drawable[], now: number) {
+    const night = this.night > 0.35;
+    st.props.forEach((pr, i) => list.push({ depth: this.standingDepth(s, pr.x, pr.y, 0.45), kind: 'prop', prop: pr.kind, x: pr.x, y: pr.y, lit: pr.lit ?? true, flip: pr.flip, seed: st.h.id + i }));
+    if (st.bier) {
+      let { x, y } = st.bier, up = 0, burn = 0;
+      const bearers = st.bier.bearers?.map((id) => this.walkers.list.get(id));
+      if (bearers && bearers[0] && bearers[1] && st.phase === 1) {
+        const [a, b] = bearers;
+        const there = a.scene?.there && b.scene?.there;
+        if (!there) {
+          // Carried between the two of them, at shoulder height.
+          x = (a.x + b.x) / 2; y = (a.y + b.y) / 2; up = 0.62;
+          st.bier.placed = undefined;
+        } else st.bier.placed ??= now;
+      }
+      if (st.bier.burn && st.bier.placed !== undefined) burn = Math.min(1, (now - st.bier.placed - 2500) / 2000);
+      list.push({ depth: this.standingDepth(s, x, y, 0.5) + (up ? 0.01 : 0), kind: 'bier', x, y, up, burn, seed: st.h.id });
+    }
+    if (st.lamps) {
+      for (const [i, l] of st.lamps.entries()) {
+        const t = (now - l.t0) / 1000;
+        if (t < 0) continue;
+        // Drifting out on the current, until they're out of sight.
+        let x = l.x + l.dx * t, y = l.y + l.dy * t;
+        const ti = Math.floor(y) * s.map.w + Math.floor(x);
+        const wet = s.map.terrain[ti] === TERRAIN.WATER || s.map.terrain[ti] === TERRAIN.DEEP;
+        if (!wet) { x = l.x; y = l.y; }
+        const alpha = Math.min(1, t / 1.5) * Math.max(0, 1 - Math.max(0, t - 40) / 15);
+        list.push({ depth: x + y - 0.5, kind: 'lamp', x, y, alpha: alpha * (night ? 1 : 0.8), seed: st.h.id * 7 + i });
+      }
+    }
+    for (const r of st.ripples ?? []) {
+      const cycle = (now - st.start + r.seed * 97) % r.every;
+      // A stone skipping (rings further and further out), or a splash where they're working.
+      const hops = r.skip ? [0, 260, 470, 640] : [0];
+      hops.forEach((delay, i) => {
+        const t = (cycle - delay) / 900;
+        if (t < 0 || t > 1) return;
+        const d = r.skip ? 0.3 + i * 0.55 : 0.1;
+        list.push({ depth: r.x + r.y - 1, kind: 'ripple', x: r.x + r.dx * d, y: r.y + r.dy * d, t });
+      });
+    }
+  }
+
+  /** Something said in a happening (a riddle, a song, angry words, talk), the speakers in turn. */
+  private drawSaying(x: number, y: number, id: number, hid: number, glyph: Glyph, now: number, k: number) {
+    const st = this.walkers.stage.find(hid);
+    const speakers = st ? [...st.parts.entries()].filter(([, p]) => p.bubble).map(([pid]) => pid).sort((a, b) => a - b) : [id];
+    const n = Math.max(1, speakers.length);
+    const turn = 2400;
+    const t = (now + (hid % 10) * 333) % (turn * n);
+    if (Math.floor(t / turn) !== speakers.indexOf(id) % n) return;
+    const u = (t % turn) / turn;
+    if (u > 0.75) return;
+    const a = Math.min(1, u / 0.1, (0.75 - u) / 0.1) * 0.92;
+    const g = this.g;
+    const w = 8 * k, h = 6 * k, bx = x + 2 * k, by = y - h - 2 * k;
+    const was = g.globalAlpha;
+    g.globalAlpha = was * a;
+    g.fillStyle = glyph === '!' ? '#FBEDE4' : '#FBF6EA';
+    g.strokeStyle = 'rgba(70,55,40,0.55)';
+    g.lineWidth = Math.max(0.6, 0.5 * k);
+    g.beginPath();
+    g.moveTo(bx + 1.5 * k, by + h); g.lineTo(bx + 0.5 * k, by + h + 2 * k); g.lineTo(bx + 3.5 * k, by + h);
+    g.arcTo(bx + w, by + h, bx + w, by, 2 * k); g.arcTo(bx + w, by, bx, by, 2 * k); g.arcTo(bx, by, bx, by + h, 2 * k); g.arcTo(bx, by + h, bx + w, by + h, 2 * k);
+    g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = glyph === '!' ? '#A8452E' : 'rgba(70,55,40,0.85)';
+    if (glyph === 'dots') {
+      for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(bx + (1.9 + i * 2.1) * k, by + h / 2, 0.55 * k, 0, Math.PI * 2); g.fill(); }
+    } else if (glyph === 'note') {
+      // A note: a stem and a head.
+      g.beginPath(); g.ellipse(bx + 3.4 * k, by + h * 0.7, 1.1 * k, 0.8 * k, -0.4, 0, Math.PI * 2); g.fill();
+      g.fillRect(bx + 4.3 * k, by + h * 0.18, 0.55 * k, h * 0.52);
+      g.beginPath(); g.moveTo(bx + 4.8 * k, by + h * 0.18); g.quadraticCurveTo(bx + 6.6 * k, by + h * 0.3, bx + 6 * k, by + h * 0.55); g.lineWidth = Math.max(0.5, 0.5 * k); g.strokeStyle = g.fillStyle; g.stroke();
+    } else {
+      g.font = `bold ${Math.round(5.2 * k)}px Georgia, serif`;
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(glyph, bx + w / 2, by + h / 2 + 0.3 * k);
+    }
+    g.globalAlpha = was;
   }
 
   /** A small speech bubble over whoever's talking just now (they take turns). */
@@ -1518,6 +1671,20 @@ export class Renderer {
         grad.addColorStop(1, 'rgba(255,196,107,0)');
         g.fillStyle = grad;
         g.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+    }
+    // Fires and lamps lit for a happening glow too.
+    for (const st of this.walkers.stage.staged.values()) {
+      for (const pr of st.props) {
+        if (pr.kind !== 'bonfire' && pr.kind !== 'small-fire') continue;
+        const c = this.toScreen(pr.x, pr.y);
+        if (pr.kind === 'bonfire' && !hasArt('bonfire')) bonfireGlow(g, c.x, c.y, this.tw / 64 * PERSON_PX, now, st.h.id, n);
+        const r = (pr.kind === 'bonfire' ? 90 : 30) * k * (0.94 + Math.sin(now / 140 + pr.x) * 0.06);
+        const grad = g.createRadialGradient(c.x, c.y - r * 0.2, 0, c.x, c.y - r * 0.2, r);
+        grad.addColorStop(0, `rgba(255,150,70,${0.5 * n})`);
+        grad.addColorStop(1, 'rgba(255,150,70,0)');
+        g.fillStyle = grad;
+        g.fillRect(c.x - r, c.y - r * 1.2, r * 2, r * 2);
       }
     }
     // The hearth's glow (a low red one, when it's banked to embers for the night).

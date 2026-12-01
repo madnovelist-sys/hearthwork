@@ -23,7 +23,9 @@ const STAND_IN: Partial<Record<Role, Role>> = {
 };
 /** Which way someone faces: the eight points of the compass as seen on screen (S is toward you). */
 export type Dir = 's' | 'se' | 'e' | 'ne' | 'n' | 'nw' | 'w' | 'sw';
-export type SheetKind = 'walk' | 'carry' | 'stoop' | 'reap' | 'hoe' | 'draw-water';
+export type SheetKind = 'walk' | 'carry' | 'stoop' | 'reap' | 'hoe' | 'draw-water'
+  // Activities (art/BRIEFS.md, sections 3 and 8): used when painted, stood in for until then.
+  | 'dance' | 'drum' | 'kneel' | 'paint' | 'pray' | 'mourn' | 'argue' | 'hug' | 'climb' | 'weave' | 'sit' | 'talk' | 'idle';
 /** The row each way of facing is painted in, and whether it's mirrored (the art faces right). */
 const ROW5: Record<Dir, [number, boolean]> = { s: [0, false], se: [1, false], e: [2, false], ne: [3, false], n: [4, false], nw: [3, true], w: [2, true], sw: [1, true] };
 /** Work loops have only the two diagonals: toward you (SE) and away (NE). */

@@ -83,3 +83,44 @@ export function drawItem(g: CanvasRenderingContext2D, item: Item, x: number, y: 
   g.globalAlpha = was;
   return true;
 }
+
+/** Whether there's a painting for a thing by its name (props for scenes: 'bonfire', 'bread-stones'...). */
+export const hasArt = (key: string) => art.has(key);
+
+/** Draw a painting by name, `height` CSS px tall, standing on (x, y). False if there's no painting. */
+export function drawArt(g: CanvasRenderingContext2D, key: string, x: number, y: number, height: number, dpr: number, flip = false): boolean {
+  const a = art.get(key);
+  if (!a) return false;
+  const px = Math.max(1, Math.round(height * dpr));
+  const ck = `@${key}:${px}`;
+  let c = scaled.get(ck);
+  if (!c) {
+    if (scaled.size > 200) scaled.clear();
+    const s = px / a.h;
+    c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(a.img.width * s));
+    c.height = Math.max(1, Math.round(a.img.height * s));
+    const cg = c.getContext('2d')!;
+    cg.imageSmoothingEnabled = true;
+    cg.imageSmoothingQuality = 'high';
+    let src: CanvasImageSource = a.img, sw = a.img.width, sh = a.img.height;
+    while (sw / 2 > c.width * 1.1) {
+      const half = document.createElement('canvas');
+      half.width = Math.ceil(sw / 2); half.height = Math.ceil(sh / 2);
+      const hg = half.getContext('2d')!;
+      hg.imageSmoothingQuality = 'high';
+      hg.drawImage(src, 0, 0, sw, sh, 0, 0, half.width, half.height);
+      src = half; sw = half.width; sh = half.height;
+    }
+    cg.drawImage(src, 0, 0, sw, sh, 0, 0, c.width, c.height);
+    scaled.set(ck, c);
+  }
+  const w = c.width / dpr, h = c.height / dpr;
+  const ax = (a.ax / a.img.width) * w;
+  if (flip) {
+    g.save(); g.translate(x, 0); g.scale(-1, 1);
+    g.drawImage(c, -ax, y - (a.ay / a.img.height) * h, w, h);
+    g.restore();
+  } else g.drawImage(c, x - ax, y - (a.ay / a.img.height) * h, w, h);
+  return true;
+}

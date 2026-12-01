@@ -6,6 +6,8 @@ import { DAYS_PER_YEAR, SEASONS, type ChronicleSettings, type Entry } from '../s
 import { CATEGORIES, DEFAULT_CHRONICLE, shown } from '../sim/notable';
 import { seasonIndex, yearOf } from '../sim/world';
 import { RichText } from './format';
+import { happeningOf } from '../sim/scenes';
+import { view } from './view';
 
 const FOCUS: { id: ChronicleSettings['focus']; label: string }[] = [
   { id: 'auto', label: 'Auto' }, { id: 'notable', label: 'Notable people' }, { id: 'followed', label: 'Only who I follow' }, { id: 'everyone', label: 'Everyone' },
@@ -75,6 +77,7 @@ export function ChroniclePanel() {
             <p class={`entry${e.weight >= 6 ? ' major' : e.weight <= 1 ? ' minor' : ''}`} key={e.id}>
               <span class="season">{SEASONS[seasonIndex(e.day)]}</span>
               <RichText s={s} text={e.text} />
+              {happeningOf(s, e.id) && <button class="show-me" onClick={() => showHappening(happeningOf(s, e.id)!.id)} title="It's happening now: go and look">Show me</button>}
             </p>
           ))}
         </div>
@@ -84,6 +87,24 @@ export function ChroniclePanel() {
       )}
     </>
   );
+}
+
+/** Take the view to something going on now (a wedding, a feast, a tree being climbed), close up. */
+export function showHappening(hid: number) {
+  const r = view.renderer;
+  const s = store.state;
+  if (!r || !s) return;
+  const st = r.walkers.stage.find(hid);
+  const h = s.happenings?.find((x) => x.id === hid);
+  if (st) r.centerOn(st.cx, st.cy);
+  else if (h) {
+    const w = h.people.map((id) => r.walkers.list.get(id)).find((x) => x && x.alpha > 0.2);
+    const p = s.people[h.people[0]];
+    const home = p?.home !== undefined ? s.buildings[p.home] : undefined;
+    if (w) r.centerOn(w.x, w.y);
+    else if (home) r.centerOn(home.x + 0.5, home.y + 0.5);
+  }
+  r.cam.zoom = Math.max(r.cam.zoom, 1.7);
 }
 
 /** The whole history as a Markdown file: a ready-made story bible. */

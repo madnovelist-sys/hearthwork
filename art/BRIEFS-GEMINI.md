@@ -59,7 +59,7 @@ Only the round huts, tents and lean-tos have snow; nine buildings stay summery a
 
 ## Job B: Things for scenes
 
-The game will soon act out what the Chronicle and the village's customs describe: baking bread on hot stones, painting the doorposts, the midsummer fires and so on. These are the objects for those scenes, each on its own.
+The game now acts out what the Chronicle and the village's customs describe: baking bread on hot stones, painting the doorposts, the midsummer fires, weddings, funerals and so on, with simple drawn stand-ins for these objects until the paintings arrive. These are the objects for those scenes, each on its own.
 
 Paste this before the first one, then send each item's line on its own:
 

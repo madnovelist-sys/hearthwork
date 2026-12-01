@@ -277,3 +277,7 @@ body.panel-open .zoom { right: 444px; }
 .card .mind ul.thoughts { margin: 4px 0 0; padding-left: 18px; }
 .card .mind ul.thoughts li { margin: 2px 0; font-style: italic; }
 .card .mind .sub { margin-right: 2px; }
+
+/* "Show me", on a Chronicle entry that's happening now. */
+.entry .show-me { margin-left: 8px; font-family: var(--sans); font-size: 11.5px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--parchment-2); color: var(--gold-ink); cursor: pointer; vertical-align: 1px; }
+.entry .show-me:hover { border-color: var(--gold); background: var(--parchment-3); }

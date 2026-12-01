@@ -8,12 +8,13 @@ import { buildCostGrid, findPath } from '../sim/path';
 import { currentTarget } from '../sim/forest';
 import { workSite } from '../sim/planner';
 import { hashString } from '../sim/rng';
-import { TERRAIN, TREE, type Building, type GameState, type Person, type Plan } from '../sim/types';
+import { TERRAIN, TREE, type Building, type GameState, type Happening, type Person, type Plan } from '../sim/types';
 import { ageOf } from '../sim/world';
 import { dirOf, faceTo, facesRight, roleFor, type Dir } from './citizens';
 import { rolesOf } from './figures';
 import type { Item } from './items';
 import { Obstacles } from './obstacles';
+import { Stage, type Ground, type Part } from './stage';
 import { looksWet } from '../sim/shore';
 import { decideFacing, doorstep, frontOf, placement } from './layout';
 import { DRAW_MS } from './work';
@@ -83,6 +84,10 @@ export interface Walker {
   next: 'work' | 'social' | 'home';
   /** The evening they set out on (the plan as it stood when they left; the day may turn meanwhile). */
   outing?: Plan;
+  /** Their part in a happening (a feast, a wedding, a funeral...): which, and whether they're there yet. */
+  scene?: { hid: number; v: number; there: boolean; since: number; nextBend?: number };
+  /** How far off the ground they are, as a share of their height (up a tree, a hop in the dance). */
+  lift?: number;
   alpha: number;
   inside: boolean;
   offX: number;
@@ -95,6 +100,55 @@ export interface Walker {
 }
 
 const MAX_WALKERS = 450;
+
+/** Someone's part in a happening, in words: on the way, or there. */
+function sceneWords(s: GameState, h: Happening, part: Part, id: number, going: boolean, phase: number): string {
+  const n = (i: number) => s.people[h.people[i]]?.first ?? 'someone';
+  const first = h.people[0] === id, second = h.people[1] === id;
+  const other = first ? n(1) : n(0);
+  const lead = first ? null : n(0);
+  switch (h.kind) {
+    case 'midsummer': return going ? 'Off to the midsummer fires.' : part.act === 'dance' ? 'Dancing round the midsummer fire.' : 'Watching the dancing at the midsummer fire.';
+    case 'first-snow': return going ? 'On the way to the first-snow feast.' : 'At the first-snow feast, with a bowl of stew.';
+    case 'masks': return going ? 'Off to see the harvest masks.' : part.act === 'dance' ? 'Dancing in a straw mask.' : 'Watching the harvest masks dance.';
+    case 'lamps': return going ? 'Going down to the water, for the night of lamps.' : part.held === 'lamp' ? 'Setting a lamp on the water for the dead.' : 'Watching the lamps float away.';
+    case 'herd-fires': return going ? 'Off to the spring fires.' : part.act === 'bend' ? 'Driving the herds between the spring fires.' : 'Watching the herds go between the fires.';
+    case 'dress-well': return going ? 'Off to dress the well.' : 'Dressing the well with blossom.';
+    case 'wedding':
+      if (first || second) return going ? `On the way to be wed to ${other}.` : `Being wed to ${other}.`;
+      return going ? `On the way to ${n(0)} and ${n(1)}'s wedding.` : part.act === 'drum' ? `Drumming at ${n(0)} and ${n(1)}'s wedding.` : part.act === 'dance' ? `Dancing at ${n(0)} and ${n(1)}'s wedding.` : `At ${n(0)} and ${n(1)}'s wedding.`;
+    case 'funeral': {
+      const dead = n(0);
+      if (phase === 0) return going ? `On the way to ${dead}'s house, to mourn.` : `Mourning ${dead}, at the house.`;
+      if (going) return part.bears ? `Bearing ${dead} to rest.` : `Following ${dead} to rest.`;
+      return `At ${dead}'s funeral.`;
+    }
+    case 'naming': {
+      const baby = h.people.map((x) => s.people[x]).find((x) => x && x.born >= h.day - 10);
+      return part.held === 'baby' ? `Carrying ${baby?.first ?? 'the baby'} round the hearth, for the naming.` : going ? `On the way to ${baby?.first ?? 'the baby'}'s naming.` : `At ${baby?.first ?? 'the baby'}'s naming.`;
+    }
+    case 'bake': return first ? (going ? 'Getting the stones hot for bread.' : 'Baking bread on hot stones.') : `Watching ${lead} bake.`;
+    case 'paint': return first ? 'Painting the family sign on the doorposts.' : `Watching ${lead} paint the doorposts.`;
+    case 'weave': return first ? 'Weaving at the loom.' : `Watching ${lead} weave.`;
+    case 'basket': return first ? 'Coiling a basket.' : `Watching ${lead} coil a basket.`;
+    case 'smoke-fish': return first ? (going ? 'Off to smoke fish by the water.' : 'Smoking fish over alder.') : `Keeping ${lead} company at the smoking rack.`;
+    case 'drums': return first ? 'Playing the drum.' : 'Dancing to the drum.';
+    case 'riddles': return first ? 'Asking a riddle at the fire.' : 'Trying to answer a riddle.';
+    case 'song': return first ? 'Singing the long songs at the fire.' : 'Listening to the songs.';
+    case 'story': return first ? 'Telling a story by the fire.' : 'Listening to a story by the fire.';
+    case 'speech': return first ? 'Giving a speech at the fire.' : 'Listening to a speech.';
+    case 'climb': return first ? (going ? 'Off to climb a tree.' : 'Up a tree, looking out over the hills.') : `Watching ${lead} climb.`;
+    case 'dam': return going ? 'Off to the stream.' : 'Building a dam across the stream.';
+    case 'skip-stones': return going ? 'Off to the river.' : first ? 'Skipping stones on the river.' : 'Counting the skips.';
+    case 'riverside': return going ? 'Off to the river.' : 'Sitting by the river.';
+    case 'quarrel': return `Having words with ${other}.`;
+    case 'dance': return 'Dancing.';
+    case 'snowman': return 'Building a snow giant.';
+    case 'bring': return going ? `Taking something to ${n(1)}'s door.` : `At ${n(1)}'s door, with something for the house.`;
+    case 'mend': return first ? (going ? `On the way to help ${h.people[1] !== undefined ? n(1) : 'out'}.` : `Mending ${h.people[1] !== undefined ? `${n(1)}'s` : 'the'} house.`) : `Watching ${lead} mend the house.`;
+  }
+  return going ? 'On the way.' : 'Busy.';
+}
 /** On the way to an evening's plan, and there, in words (given the other person's name). */
 const GOING: Record<Plan['kind'], (n: string) => string> = {
   visit: (n) => `On the way to see ${n}.`, host: (n) => `Heading home: ${n} is coming round.`, fire: () => 'On the way to the fire.',
@@ -131,8 +185,10 @@ const GATHER = new Set(['well', 'stall', 'alehouse', 'temple', 'shrine', 'guildh
 /** How much room someone takes up, in tiles (half a shoulder-width, more or less). */
 const BODY = 0.1;
 
-export class Walkers {
+export class Walkers implements Ground {
   list = new Map<number, Walker>();
+  /** Happenings being acted out: who's where, doing what. */
+  readonly stage: Stage = new Stage(this);
   private grid: Float32Array | null = null;
   private gridAt = 0;
   private gridKey = '';
@@ -168,8 +224,10 @@ export class Walkers {
       for (let i = 0; i < wet.length; i++) if (wet[i] && s.map.terrain[i] !== TERRAIN.BRIDGE) this.grid[i] = Infinity;
       this.gridAt = now;
       this.gridKey = key;
+      this.reach = null;
     }
     if (now - this.treesAt > 10_000) this.collectTrees(s, now);
+    this.stage.update(s, now);
     for (let i = this.dropped.length - 1; i >= 0; i--) if (now > this.dropped[i].until) this.dropped.splice(i, 1);
 
     // Who's where, so people can step around each other.
@@ -257,6 +315,16 @@ export class Walkers {
         w.act = undefined;
         // Back to the line, if they're fishing.
         if (w.task?.kind === 'fish') { w.dir = faceTo(w.task.fx - w.x, w.task.fy - w.y, w.dir); w.facing = facesRight(w.dir) ? 1 : -1; }
+      }
+
+      // A part to play in something going on (a feast, a wedding, a funeral, a little scene the
+      // Chronicle tells): they go, whatever the hour, and play it until it's over.
+      const part = p.sick || p.injured ? undefined : this.stage.partOf(p.id);
+      if (part) { this.inScene(s, w, part, speed, dt, now); continue; }
+      if (w.scene) {
+        // It's over: home.
+        w.scene = undefined; w.lift = 0; w.task = undefined; w.act = undefined;
+        w.path = null; w.next = 'home'; w.waitUntil = now + 400 + (hashString(`end${w.id}`) % 1500);
       }
 
       // Night falls (or they're unwell): head home, taking whatever they'd set down.
@@ -463,6 +531,9 @@ export class Walkers {
     const w = this.list.get(id);
     if (!p || !w) return undefined;
     const name = (x?: number) => (x !== undefined ? s.people[x]?.first : undefined) ?? 'someone';
+    const part = w.scene ? this.stage.partOf(id) : undefined;
+    const st = part ? this.stage.find(part.hid) : undefined;
+    if (part && st) return sceneWords(s, st.h, part, id, !w.scene!.there || (w.moving && part.act !== 'dance' && part.act !== 'climb'), st.phase);
     const plan = w.outing ?? todays(s, p);
     const thing = (it: Item) => ITEM_WORDS[`${it.kind}${it.full ? '+' : ''}`] ?? ITEM_WORDS[it.kind] ?? 'something';
     if (w.inside) {
@@ -506,10 +577,93 @@ export class Walkers {
   }
 
   // -------------------------------------------------------------------------------------------
+  // Happenings
+
+  /** Called to their part in a happening: set off, get there, and play it. */
+  private inScene(s: GameState, w: Walker, part: Part, speed: number, dt: number, now: number) {
+    if (!w.scene || w.scene.hid !== part.hid || w.scene.v !== part.v) {
+      // Whatever they were doing is left off (a game, an errand, the day's work), and off they go.
+      if (w.task?.kind === 'play') this.leaveGame(w);
+      w.task = undefined; w.errand = undefined; w.work = undefined; w.haul = undefined; w.outing = undefined;
+      if (w.act?.kind === 'work') w.act = undefined;
+      if (w.set) { w.load = w.set.item; w.set = undefined; }
+      if (part.item) w.load = { ...part.item };
+      else if (w.load && !w.scene) w.load = undefined;
+      w.scene = { hid: part.hid, v: part.v, there: false, since: now };
+      w.lift = 0;
+      w.inside = false;
+      w.doorstep = undefined;
+      w.path = null;
+    }
+    const sc = w.scene;
+    // Find the way there (again, now and then, if there was none).
+    if (!sc.there && !w.path && now >= (sc.nextBend ?? 0)) {
+      const far = Math.hypot(part.x - w.x, part.y - w.y) > 1.2;
+      if (far && !this.go(s, w, { x: Math.floor(part.x), y: Math.floor(part.y), end: { x: part.x, y: part.y } }, now)) { sc.nextBend = now + 2000; w.moving = false; return; }
+    }
+    if (w.act?.kind === 'stoop') { w.moving = false; return; }
+    w.moving = false;
+    if (w.path && w.seg < w.path.length) {
+      // On the way (a funeral at a walking pace).
+      const pace = part.act === 'mourn' ? 0.7 : part.act === 'dance' ? 1.1 : 1;
+      if (this.walk(s, w, speed * pace, dt)) w.path = null;
+      else { w.moving = true; w.alpha = Math.min(1, w.alpha + dt * 3); return; }
+    }
+    w.alpha = Math.min(1, w.alpha + dt * 3);
+    if (!sc.there) {
+      sc.there = true;
+      sc.since = now;
+      sc.nextBend = undefined;
+      w.vx = 0; w.vy = 0;
+      w.dir = faceTo(part.fx - w.x, part.fy - w.y, w.dir);
+      w.facing = facesRight(w.dir) ? 1 : -1;
+      // Something brought: set down at the door.
+      if (part.act === 'bring' && w.load) { this.stoop(w, now, true, { drop: true }); return; }
+    }
+    const t = now - sc.since;
+    switch (part.act) {
+      case 'dance': {
+        if (!part.ring) break;
+        const r = part.ring;
+        // Round and round (a baby carried slowly the one way; a dance this way and that).
+        const a = r.a + (part.held === 'baby' ? (t / 1000) * r.speed : 5 * Math.sin((t / 1000) * r.speed * 0.25));
+        this.steer(s, w, r.cx + Math.cos(a) * r.r, r.cy + Math.sin(a) * r.r, speed * (part.held === 'baby' ? 0.45 : 1.15), dt);
+        // Now and then, a hop.
+        w.lift = part.held ? 0 : Math.max(0, Math.sin(t / 150 + w.id)) * (hashString(`hop${w.id}:${Math.floor(t / 1700)}`) % 3 === 0 ? 0.09 : 0);
+        return;
+      }
+      case 'climb': {
+        if (!part.climbTo) break;
+        // Up the trunk, hand over hand, and a while up there looking out.
+        const k = Math.min(1, t / 1200);
+        w.x = part.x + (part.climbTo.x - part.x) * k;
+        w.y = part.y + (part.climbTo.y - part.y) * k;
+        w.lift = Math.max(0, Math.min(1, (t - 1000) / 4000)) * 0.6;
+        w.moving = t > 1000 && t < 5000;
+        w.stride += w.moving ? dt * 40 : 0;
+        w.dir = faceTo(part.fx - part.x, part.fy - part.y, w.dir);
+        return;
+      }
+      case 'bend': {
+        if (now >= (sc.nextBend ?? 0)) {
+          sc.nextBend = now + STOOP_MS + 1600 + (hashString(`sb${w.id}:${Math.floor(now / 1000)}`) % 2400);
+          w.dir = faceTo(part.fx - w.x, part.fy - w.y, w.dir);
+          this.stoop(w, now, false, { only: true });
+        }
+        return;
+      }
+    }
+    // Standing (or crouched, or at the drum, or mourning): still, facing what it's about.
+    w.vx = 0; w.vy = 0;
+    if (t < 400) w.dir = faceTo(part.fx - w.x, part.fy - w.y, w.dir);
+    w.facing = facesRight(w.dir) ? 1 : -1;
+  }
+
+  // -------------------------------------------------------------------------------------------
   // Free time
 
   /** Where the hearth's fire is (the middle of the hearth as it's drawn). */
-  private fire(s: GameState): { x: number; y: number } {
+  fire(s: GameState): { x: number; y: number } {
     const hb = s.buildings.find((b) => b.kind === 'hearth' && !b.removed);
     if (!hb) return { x: s.hearth.x + 0.5, y: s.hearth.y + 0.5 };
     const p = placement(hb);
@@ -772,7 +926,7 @@ export class Walkers {
    * free, else the nearest free spot around it (in a crowded street, the front may be next door).
    */
   private doors = new Map<number, { x: number; y: number; key: string }>();
-  private doorFor(s: GameState, b: Building): { x: number; y: number } {
+  doorFor(s: GameState, b: Building): { x: number; y: number } {
     const key = this.gridKey;
     const hit = this.doors.get(b.id);
     if (hit && hit.key === key) return hit;
@@ -818,7 +972,7 @@ export class Walkers {
   }
 
   /** A bit of bank (open ground beside the water) within a few steps of somewhere, picked by h. */
-  private shoreSpot(s: GameState, c: { x: number; y: number }, h: number): { x: number; y: number } | null {
+  shoreSpot(s: GameState, c: { x: number; y: number }, h: number): { x: number; y: number } | null {
     const { map } = s;
     const out: { x: number; y: number }[] = [];
     for (let y = c.y - 5; y <= c.y + 5; y++) for (let x = c.x - 5; x <= c.x + 5; x++) {
@@ -1115,6 +1269,45 @@ export class Walkers {
   }
 
   /** A spot someone can stand on: open ground (or the tile they're heading for). */
+  /** Somewhere a person could stand, and get to from the village (for the stage). */
+  standable(s: GameState, x: number, y: number): boolean {
+    if (!this.open(s, x, y, -1) || this.obstacles.blocked(x, y, BODY * 0.8)) return false;
+    return !!this.reachable(s)[Math.floor(y) * s.map.w + Math.floor(x)];
+  }
+
+  /** The ground that can be walked to from the hearth (not the far bank with no bridge). */
+  private reach: Uint8Array | null = null;
+  private reachable(s: GameState): Uint8Array {
+    if (this.reach && this.reach.length === s.map.w * s.map.h) return this.reach;
+    const { w, h } = s.map;
+    const r = new Uint8Array(w * h);
+    const q: number[] = [];
+    // From open ground beside the hearth.
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const x = s.hearth.x + dx, y = s.hearth.y + dy;
+      if (x < 0 || y < 0 || x >= w || y >= h) continue;
+      const i = y * w + x;
+      if (isFinite(this.grid?.[i] ?? Infinity)) { r[i] = 1; q.push(i); }
+    }
+    while (q.length) {
+      const i = q.pop()!;
+      const x = i % w, y = (i - x) / w;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const j = ny * w + nx;
+        if (!r[j] && isFinite(this.grid?.[j] ?? Infinity)) { r[j] = 1; q.push(j); }
+      }
+    }
+    if (this.grid) this.reach = r;
+    return r;
+  }
+
+  /** Whether someone is on screen as a walker (for the stage). */
+  has(id: number): boolean {
+    return this.list.has(id);
+  }
+
   private open(s: GameState, x: number, y: number, goal: number): boolean {
     const tx = Math.floor(x), ty = Math.floor(y);
     if (tx < 0 || ty < 0 || tx >= s.map.w || ty >= s.map.h) return false;
@@ -1347,7 +1540,7 @@ export class Walkers {
     return this.gatherList as unknown as Building[];
   }
 
-  private near(s: GameState, c: { x: number; y: number }, r: number, h: number): { x: number; y: number } | null {
+  near(s: GameState, c: { x: number; y: number }, r: number, h: number): { x: number; y: number } | null {
     for (let i = 0; i < 8; i++) {
       const a = ((h >> (i * 3)) % 360) * (Math.PI / 180) + i;
       const d = 1.2 + ((h >> (i + 5)) % 100) / 100 * r;

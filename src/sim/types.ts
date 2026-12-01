@@ -42,6 +42,20 @@ export interface Look { skin: number; hair: number }
 export interface Needs { food: number; warmth: number; rest: number; company: number; spirit: number }
 /** What someone does with their free time: rest at home, warm up and talk at the fire, visit a friend (or have one round), walk out with a sweetheart, sit with sick family, grieve, pray, help with a house going up, go for a drink, make peace, or (children) play. */
 export type PlanKind = 'rest' | 'fire' | 'visit' | 'host' | 'court' | 'tend' | 'grieve' | 'pray' | 'help' | 'drink' | 'peace' | 'play';
+/**
+ * Something going on that can be seen (see sim/scenes.ts): a feast, a wedding, a funeral, a
+ * naming, or a small doing the Chronicle tells of (a tree climbed, a dam built, a riddle asked at
+ * the fire). The villagers on screen act it out from `day` until `until`; `people` are those in it
+ * (for a funeral, the dead first), `at` a building it's held at, `entry` the Chronicle entry that
+ * tells it, `crowd` whether anyone free comes along.
+ */
+export interface Happening { id: number; kind: HappeningKind; day: number; until: number; people: number[]; at?: number; entry?: number; crowd?: boolean }
+export type HappeningKind =
+  | 'midsummer' | 'first-snow' | 'masks' | 'lamps' | 'herd-fires' | 'dress-well'
+  | 'wedding' | 'funeral' | 'naming'
+  | 'bake' | 'paint' | 'weave' | 'basket' | 'smoke-fish' | 'drums' | 'riddles' | 'song' | 'story' | 'speech'
+  | 'climb' | 'dam' | 'skip-stones' | 'riverside' | 'quarrel' | 'dance' | 'snowman' | 'bring' | 'mend';
+
 /** What someone means to do with the day's free time (see sim/mind.ts); `missed`: the friend they went to see wasn't in. */
 export interface Plan { kind: PlanKind; with?: number; at?: number; why: string; day: number; missed?: true }
 
@@ -471,6 +485,8 @@ export interface GameState {
   sparks: number;
   /** Where its people came from, and the ways they brought. */
   culture?: Culture;
+  /** What's going on that can be seen: feasts, weddings, funerals, small doings (see sim/scenes.ts). */
+  happenings?: Happening[];
   /** The three people who could be called, until one is. */
   calling?: Party[];
   /** Older saves: groups of travelers that used to wait at the gate after each Spark. */
@@ -491,6 +507,8 @@ export interface GameState {
     relics: number;
     knowledge: number;
     lastDeparture?: number;
+    /** The next happening's number. */
+    nextHappening?: number;
     /** The last few kinds of everyday moment, so they don't repeat. */
     recentMoments?: number[];
     /** Things that might inspire a new faith: omens, relics, answered prayers. */

@@ -3,6 +3,7 @@ import type { EntryKind, GameState, Entry } from './types';
 import { DAYS_PER_YEAR } from './types';
 import { yearOf } from './world';
 import { worthRecording } from './notable';
+import { stageEntry } from './scenes';
 
 export function log(
   s: GameState,
@@ -13,11 +14,14 @@ export function log(
   yearName?: string,
 ): Entry {
   const entry: Entry = { id: s.nextId.entry++, day: s.day, kind, text, people, weight, yearName };
-  // In a big place, the small doings of people the story isn't following go unrecorded.
-  if (!worthRecording(s, people, weight)) return entry;
-  // Small things told the same way as something lately aren't told again.
-  if (weight <= 2 && repeats(s, text)) return entry;
+  // In a big place, the small doings of people the story isn't following go unrecorded (but
+  // still happen, where they can be seen).
+  if (!worthRecording(s, people, weight) || (weight <= 2 && repeats(s, text))) {
+    stageEntry(s, entry, false);
+    return entry;
+  }
   s.chronicle.push(entry);
+  stageEntry(s, entry, true);
   for (const pid of people) {
     const p = s.people[pid];
     if (p) p.memories.push(entry.id);

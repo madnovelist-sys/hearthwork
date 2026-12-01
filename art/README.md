@@ -113,6 +113,8 @@ Villagers are painted sheets in `people/96/<role>_<sheet>.png`, four frames acro
 | `stoop` | S, SE, E, NE, N | Standing, bending, hands at the ground, halfway up: putting something down or picking it up, and bending to gather. |
 | `reap`, `hoe` | SE, NE | Work loops: cutting barley with a sickle at harvest; hoeing in spring and early summer. |
 | `draw-water` | SE, NE | Hauling the well rope while the bucket goes down and comes up. |
+| `dance`, `drum`, `kneel`, `paint`, `pray`, `mourn`, `argue`, `hug`, `climb`, `weave` | SE, NE | Activities, for what the Chronicle and the village's ways describe (BRIEFS.md, section 8): used as soon as a role has one; until then the nearest pose stands in (crouched by the bread stones in the bending pose, arms out to paint in the carrying pose, the walk for dancing round a fire). |
+| `sit`, `talk`, `idle` | SE, NE (`idle`: five rows) | Free time (BRIEFS.md, section 3): sitting at the fire or by the water, chatting, standing about. |
 
 The rows are S (facing you), SE (three-quarter front), E (side), NE (three-quarter back) and N (back); facing left is the right-facing row mirrored, so people face eight ways. Walking along a street shows a three-quarter view; straight across the screen, the side; straight up or down, the back or front. The build cleans each sheet (the white matte some were cut out with, a cream outline round the figure, and slivers of neighbouring figures), steadies the walk and carry rows (each frame moved sideways so the head and shoulders stay put, then the row centred on its feet: painted walks that drift across their frames sway when played on the spot), and makes 64 and 32 px copies; the game uses the smallest that's sharp at the current zoom, and takes a step for every few pixels walked so feet don't slide. How far each carry frame was moved is written to the manifest, so the hand positions (`CARRY`) stay measured on the art as painted.
 
@@ -146,10 +148,30 @@ Each person's card shows them a size bigger, facing you, with their family's mar
 
 ## Things people carry
 
-`items/<era>/prop_<thing>_<era>[_full|_empty].png`: single objects on 64 px canvases, standing at y = 58. Baskets (`basket` empty; `basket-grain`, `basket-fish`, `basket-berries` full), the `water-jar` and `well-bucket` (full and empty), the big `storage-jar` (full with its lid tied on; empty with the lid off) and the `wood-bundle`. The game sizes each against a grown-up (a basket or water jar about a third of their height, a storage jar about two thirds) from its empty version, so filling a basket doesn't shrink it.
+`items/<era>/prop_<thing>_<era>[_full|_empty].png`: single objects on 64 px canvases, standing at y = 58 (or, on any other canvas, standing on their bottom edge). Baskets (`basket` empty; `basket-grain`, `basket-fish`, `basket-berries` full), the `water-jar` and `well-bucket` (full and empty), the big `storage-jar` (full with its lid tied on; empty with the lid off) and the `wood-bundle`. The game sizes each against a grown-up (a basket or water jar about a third of their height, a storage jar about two thirds) from its empty version, so filling a basket doesn't shrink it.
 
 ## Animals
 
 The build cleans the animal sheets the same way as the villagers' (the white they were cut out of, any cream outline, stray bits).
 
 `animals/<era>/ani_<kind>_<era>_<state>_<size>.png`: goats, sheep, dogs, cats, deer and ducks, each standing (`idle`), breathing (`ambient`, four frames across) and, for ducks, `swimming`, in 64 and 96 px frames with the feet at (32, 59) and (48, 88). They face right and are mirrored to face left; walking, they bob (there's no painted gait yet). Coats vary a little from animal to animal (a darker or paler dog or goat, a grey or dark cat, the odd black sheep).
+
+### Things for scenes
+
+The scenes the village acts out (src/render/stage.ts) set things out where they happen, from `items/<era>/` by these names, each sized against a grown-up as given; until a painting arrives, a simple drawn stand-in takes its place (src/render/props.ts). Gemini's job B (BRIEFS-GEMINI.md) asks for them.
+
+| File (`items/bronze/`) | Where it's used | Height |
+| --- | --- | --- |
+| `prop_bonfire_bronze.png`, `prop_bonfire-unlit_bronze.png` | The midsummer fires; a pyre at a funeral | 2.0, 1.3 |
+| `prop_bread-stones_bronze.png` | Bread baked on hot stones, by the door | 0.42 |
+| `prop_loom_bronze.png` | Weaving by the door | 1.15 |
+| `prop_bier_bronze.png` | A funeral: at the house, carried, at rest | 0.42 |
+| `prop_smoking-rack_bronze.png` | Fish smoked over alder, by the water | 1.0 |
+| `prop_paint-pot_bronze.png` | The doorposts painted in spring | 0.16 |
+| `prop_mead-jar_bronze.png` | Mead at a wedding | 0.42 |
+| `prop_garland_bronze.png` | Dressing the well in spring | 0.3 |
+| `prop_midsummer-pole_bronze.png` | (Not set out yet) | 3.0 |
+| `prop_frame-drum_bronze.png` | Held by the drummer | 0.3 |
+| `prop_harvest-mask_bronze.png` | Worn by the harvest dancers | 0.24 |
+| `prop_lamp_bronze.png` | The night of lamps: held, then floating on the river | 0.09 |
+

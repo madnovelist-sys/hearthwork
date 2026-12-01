@@ -13,6 +13,7 @@ import { chance, int, pick, shuffle, weighted } from './rng';
 import type { Culture, GameState, Homeland, Person } from './types';
 import { ageOf, present } from './world';
 import type { DeathCustom } from './traditions';
+import { FEAST_OF } from './scenes';
 
 export type CustomKind = 'feast' | 'craft' | 'food' | 'rite' | 'song' | 'belief';
 
@@ -348,9 +349,10 @@ export function cultureYear(s: GameState) {
   }
 
   // The town's ways, kept: now and then a little scene.
+  // (A feast's scenes are told on the day itself: see feastScene.)
   for (const k of c.kept) {
     const custom = CUSTOM_BY_ID.get(k.id);
-    if (!custom || !chance(r, 0.25)) continue;
+    if (!custom || FEAST_OF[custom.id] || !chance(r, 0.25)) continue;
     const keepers = ages6.filter((p) => p.customs?.includes(k.id));
     if (keepers.length < 2) continue;
     const a = pick(r, keepers);
@@ -361,6 +363,18 @@ export function cultureYear(s: GameState) {
   // Kept feasts and songs lift everyone a little; a way of their own lifts those who keep it.
   const lift = c.kept.reduce((n, k) => n + (CUSTOM_BY_ID.get(k.id)?.effect?.mood ?? 0), 0);
   for (const p of people) p.mood += Math.min(8, lift) + Math.min(3, (p.customs?.length ?? 0) * 0.5);
+}
+
+/** A feast the village keeps has come round: now and then, a little scene from it for the Chronicle. */
+export function feastScene(s: GameState, id: string) {
+  const custom = CUSTOM_BY_ID.get(id);
+  const k = s.culture?.kept.find((x) => x.id === id);
+  if (!custom || !k || !chance(s.rng, 0.4)) return;
+  const keepers = present(s).filter((p) => ageOf(s, p) >= 6 && p.customs?.includes(id));
+  if (keepers.length < 2) return;
+  const a = pick(s.rng, keepers);
+  const b = pick(s.rng, keepers.filter((p) => p !== a));
+  log(s, 'season', fill(pick(s.rng, custom.scenes), s, a, b, landOf(s, k.land)), [a.id, b.id], 1);
 }
 
 /** What the town's ways do for it (as multipliers), for the economy and health. */
