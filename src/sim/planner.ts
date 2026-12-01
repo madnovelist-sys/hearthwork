@@ -238,7 +238,8 @@ export function projects(s: GameState): Building[] {
 }
 
 function builderWork(s: GameState): number {
-  let work = 0;
+  // Neighbours lending a hand after their own work (see mind.ts).
+  let work = s.flags.helpWork ?? 0;
   const pop = population(s);
   for (const p of present(s)) {
     if (p.sick || p.injured) continue;

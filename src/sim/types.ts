@@ -38,6 +38,13 @@ export type Origin = 'founder' | 'arrival' | 'born' | 'patron' | 'returned';
 
 export interface Look { skin: number; hair: number }
 
+/** How well someone's needs are met, each 0 (badly) to 100 (fully). */
+export interface Needs { food: number; warmth: number; rest: number; company: number; spirit: number }
+/** What someone does with their free time: rest at home, warm up and talk at the fire, visit a friend (or have one round), walk out with a sweetheart, sit with sick family, grieve, pray, help with a house going up, go for a drink, make peace, or (children) play. */
+export type PlanKind = 'rest' | 'fire' | 'visit' | 'host' | 'court' | 'tend' | 'grieve' | 'pray' | 'help' | 'drink' | 'peace' | 'play';
+/** What someone means to do with the day's free time (see sim/mind.ts); `missed`: the friend they went to see wasn't in. */
+export interface Plan { kind: PlanKind; with?: number; at?: number; why: string; day: number; missed?: true }
+
 export interface Person {
   id: number;
   first: string;
@@ -92,6 +99,9 @@ export interface Person {
   faith?: number;
   /** Someone called with Sparks carries a story that comes back in its own time. */
   hook?: { id: string; due: number };
+  /** Their needs, and what they've chosen to do with today's free time (see sim/mind.ts). */
+  needs?: Needs;
+  plan?: Plan;
 }
 
 export type BuildingKind =
@@ -498,6 +508,8 @@ export interface GameState {
     lastFireLoss?: number;
     /** A Fortune made the next Raise a Prophet free. */
     freeProphet?: boolean;
+    /** Today's work on the houses going up from neighbours lending a hand. */
+    helpWork?: number;
     /** A charter or a new age to celebrate at the next break. */
     ceremony?: { kind: 'age' | 'charter'; day: number };
     /** Omens seen recently (days), for the Age of Omens. */

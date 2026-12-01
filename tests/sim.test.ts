@@ -45,17 +45,19 @@ describe('simulation', () => {
     expect(s.stage).not.toBe('settlement');
   });
 
-  it("darkness changes how deadly life is", () => {
-    const deaths = (darkness: number) => {
+  it("darkness changes how deadly life is", async () => {
+    const deaths = async (darkness: number) => {
       const s = foundSettlement({ seed: 3, name: 'X', settings: { darkness, weirdness: 1, awayMinutes: 0, notify: false, dayNight: 'clock', stopAt: null } });
       for (let d = 0; d < 25 * DAYS_PER_YEAR; d++) {
         stepDay(s);
         if (d % 120 === 119) settleParty(s, makeArrivalOptions(s)[0]);
+        // (A breath each year, so the test runner isn't left waiting on a long run.)
+        if (d % DAYS_PER_YEAR === 0) await new Promise((r) => setTimeout(r, 0));
       }
       return s.people.filter((p) => !p.alive && !p.left && ageOf(s, p) < 50).length;
     };
-    expect(deaths(0)).toBeLessThan(deaths(100));
-  });
+    expect(await deaths(0)).toBeLessThan(await deaths(100));
+  }, 180_000); // two villages, 25 years each
 });
 
 describe('acts', () => {

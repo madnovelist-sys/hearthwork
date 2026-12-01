@@ -8,7 +8,7 @@ import { buildCostGrid, findPath } from '../sim/path';
 import { currentTarget } from '../sim/forest';
 import { workSite } from '../sim/planner';
 import { hashString } from '../sim/rng';
-import { TERRAIN, TREE, type Building, type GameState, type Person } from '../sim/types';
+import { TERRAIN, TREE, type Building, type GameState, type Person, type Plan } from '../sim/types';
 import { ageOf } from '../sim/world';
 import { dirOf, faceTo, facesRight, roleFor, type Dir } from './citizens';
 import { rolesOf } from './figures';
@@ -81,6 +81,8 @@ export interface Walker {
   haul?: number;
   waitUntil: number;
   next: 'work' | 'social' | 'home';
+  /** The evening they set out on (the plan as it stood when they left; the day may turn meanwhile). */
+  outing?: Plan;
   alpha: number;
   inside: boolean;
   offX: number;
@@ -93,6 +95,33 @@ export interface Walker {
 }
 
 const MAX_WALKERS = 450;
+/** On the way to an evening's plan, and there, in words (given the other person's name). */
+const GOING: Record<Plan['kind'], (n: string) => string> = {
+  visit: (n) => `On the way to see ${n}.`, host: (n) => `Heading home: ${n} is coming round.`, fire: () => 'On the way to the fire.',
+  court: (n) => `Off to meet ${n}.`, tend: (n) => `On the way to sit with ${n}.`, grieve: (n) => `On the way to ${n}'s grave.`,
+  pray: () => 'On the way to pray.', help: () => 'On the way to lend a hand at the building site.', drink: () => 'On the way to the alehouse.',
+  peace: (n) => `On the way to ${n}'s door, to make peace.`, play: () => 'Off to play.', rest: () => 'Heading home.',
+};
+const THERE: Record<Plan['kind'], (n: string) => string> = {
+  visit: (n) => `Visiting ${n}.`, host: (n) => `At home, with ${n} round.`, fire: () => 'By the fire.',
+  court: (n) => `Walking out with ${n}.`, tend: (n) => `Sitting with ${n}.`, grieve: (n) => `At ${n}'s grave.`,
+  pray: () => 'Praying.', help: () => 'Lending a hand at the building site.', drink: () => 'At the alehouse.',
+  peace: (n) => `At ${n}'s door, making peace.`, play: () => 'Playing.', rest: () => 'At home.',
+};
+/** Things carried, in words. */
+const ITEM_WORDS: Record<string, string> = {
+  basket: 'an empty basket', 'basket-grain+': 'a basket of barley', 'basket-fish+': 'a basket of fish', 'basket-berries+': 'a basket of berries',
+  'water-jar+': 'a jar of water', 'water-jar': 'an empty jar', 'wood-bundle+': 'a bundle of firewood', 'wood-bundle': 'a bundle of firewood',
+};
+/** Work, in words. */
+const WORK_WORDS: Partial<Record<string, string>> = {
+  farmer: 'in the fields', woodcutter: 'felling trees', gatherer: 'gathering in the woods', fisher: 'at the water', herder: 'with the herds',
+  builder: 'on a building', potter: 'at the kiln', smith: 'at the furnace', healer: 'seeing to the sick', child: 'playing',
+};
+
+/** Someone's plan for today's free time, if they've made one (see sim/mind.ts). */
+const todays = (s: GameState, p: Person) => (p.plan && s.day - p.plan.day <= 1 ? p.plan : undefined);
+
 /** A children's game: tag (one is it, the rest run) or a ring dance round a middle. */
 export interface Game { id: number; kind: 'tag' | 'ring'; cx: number; cy: number; members: number[]; it: number; frozen: number; start: number }
 /** Villagers whose bending art is still the rough placeholder: they stand at the fire. */
@@ -358,12 +387,16 @@ export class Walkers {
         continue;
       }
       if (leg === 'social' && roll < this.indoor * 100) w.next = 'home';
-      const going = w.next;
+      let going = w.next;
+      // An evening at home (or laid up): the free time is spent indoors.
+      if (going === 'social' && todays(s, p)?.kind === 'rest' && ageOf(s, p) >= 12) going = 'home';
       let target: { x: number; y: number; end?: { x: number; y: number } } | null = going === 'work' ? this.workTarget(s, p, home) : going === 'social' ? this.socialTarget(s, p, now) : door;
-      // Instead of idling, a grown-up sometimes fetches water from the nearest well, with a jar.
+      // Instead of idling, a grown-up sometimes fetches water from the nearest well, with a jar
+      // (not when they mean to be somewhere, or with someone, this evening).
       w.errand = undefined;
       w.work = undefined;
-      if (going === 'social' && ageOf(s, p) >= 12 && hashString(`water${p.id}:${Math.floor(now / 30000)}`) % 100 < 25) {
+      const bound = ['visit', 'tend', 'peace', 'court', 'pray', 'grieve', 'help', 'drink'].includes(todays(s, p)?.kind ?? '');
+      if (going === 'social' && !bound && ageOf(s, p) >= 12 && hashString(`water${p.id}:${Math.floor(now / 30000)}`) % 100 < 25) {
         const well = this.nearestWell(s, home);
         if (well && (atWell.get(well.id) ?? 0) < 3) {
           atWell.set(well.id, (atWell.get(well.id) ?? 0) + 1);
@@ -378,6 +411,7 @@ export class Walkers {
         if ((w.work === 'reap' || w.work === 'fish' || w.work === 'gather') && !w.load) w.load = { kind: 'basket', full: false };
       }
       if (going !== 'work' && w.load?.kind === 'basket' && !w.load.full) w.load = undefined;
+      w.outing = going === 'social' && !w.errand ? todays(s, p) : undefined;
       w.next = going === 'work' ? 'social' : going === 'social' ? 'home' : 'work';
       if (!target || !this.go(s, w, target, now)) arrive();
     }
@@ -400,7 +434,7 @@ export class Walkers {
       const stayIn = !!(p.sick || p.injured) || night > 0.55 || this.cold;
       let at: { x: number; y: number } | null = null;
       if (!stayIn && roll < 45) { at = this.workTarget(s, p, door); w.next = 'social'; }
-      else if (!stayIn && roll < 65) { at = this.socialTarget(s, p, now); w.next = 'home'; }
+      else if (!stayIn && roll < 65) { at = this.socialTarget(s, p, now); w.next = 'home'; w.outing = todays(s, p); }
       w.path = null;
       w.seg = 0;
       w.moving = false;
@@ -418,6 +452,57 @@ export class Walkers {
     }
     this.dropped.length = 0;
     this.games.clear();
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // In words
+
+  /** What someone is doing this moment, as seen on the map, for their card. */
+  doing(s: GameState, id: number): string | undefined {
+    const p = s.people[id];
+    const w = this.list.get(id);
+    if (!p || !w) return undefined;
+    const name = (x?: number) => (x !== undefined ? s.people[x]?.first : undefined) ?? 'someone';
+    const plan = w.outing ?? todays(s, p);
+    const thing = (it: Item) => ITEM_WORDS[`${it.kind}${it.full ? '+' : ''}`] ?? ITEM_WORDS[it.kind] ?? 'something';
+    if (w.inside) {
+      if (plan?.kind === 'tend' && w.next === 'home') return `Indoors with ${name(plan.with)}, sitting by the bed.`;
+      return this.indoor > 0.5 ? 'Indoors, out of the weather.' : 'Indoors, at home.';
+    }
+    const t = w.task;
+    if (t?.kind === 'chat') return `Talking with ${name(t.with)}.`;
+    if (t?.kind === 'play') {
+      const g = this.games.get(t.game);
+      if (g?.kind === 'ring') return 'Dancing in a ring with the other children.';
+      return g?.it === id ? 'It, in a game of tag.' : 'Playing tag, and running from whoever\'s it.';
+    }
+    if (t?.kind === 'water') return 'Drawing water at the well.';
+    if (t?.kind === 'queue') return 'Waiting a turn at the well.';
+    if (t?.kind === 'fish') return 'Fishing from the bank.';
+    if (t?.kind === 'sit') {
+      if (plan?.kind === 'pray') return t.crouch ? 'Kneeling in prayer.' : 'Praying.';
+      if (plan?.kind === 'grieve') return `At ${name(plan.with)}'s grave.`;
+      if (plan?.kind === 'help') return 'Lending a hand at the building site.';
+      return t.seated ? (t.crouch ? 'Crouched by the fire.' : 'Standing at the fire.') : 'Going to sit by the fire.';
+    }
+    if (w.act?.kind === 'work') return w.act.sheet === 'reap' ? 'Reaping barley with a sickle.' : 'Hoeing the field.';
+    if (w.act?.kind === 'stoop') return w.act.only ? 'Bending to gather.' : w.act.put ? `Setting down ${w.load ? thing(w.load) : 'what they carry'}.` : 'Picking something up.';
+    if (w.haul !== undefined) return `Taking ${w.load ? thing(w.load) : 'the day\'s work'} to the ${s.buildings[w.haul]?.kind === 'granary' ? 'granary' : 'house'}.`;
+    const carrying = w.load ? `, with ${thing(w.load)}` : '';
+    if (w.moving) {
+      if (w.errand?.kind === 'water') return `On the way to the well${carrying}.`;
+      if (w.next === 'social') return p.job === 'child' ? 'Off to play.' : `On the way to work${carrying}.`;
+      if (w.next === 'work') return `Heading home${carrying}.`;
+      if (w.outing) return GOING[w.outing.kind](name(w.outing.with));
+      return `Out and about${carrying}.`;
+    }
+    if (w.next === 'social') return p.job === 'child' ? 'Playing.' : `At work${WORK_WORDS[p.job] ? `, ${WORK_WORDS[p.job]}` : ''}.`;
+    if (w.outing?.missed) {
+      const o = w.outing.with !== undefined ? s.people[w.outing.with] : undefined;
+      return o && (o.sick || o.injured) ? `At ${o.first}'s door, but ${o.first} is too poorly for company.` : `At ${name(w.outing.with)}'s door, but no one's in.`;
+    }
+    if (w.outing) return THERE[w.outing.kind](name(w.outing.with));
+    return 'Standing about.';
   }
 
   // -------------------------------------------------------------------------------------------
@@ -774,6 +859,27 @@ export class Walkers {
       const o = this.list.get(w.task.with);
       if (o) w.dir = faceTo(o.x - w.x, o.y - w.y, w.dir);
       return;
+    }
+    // Arrived where they chose to spend the evening: some things are done in a particular way.
+    const plan = w.outing;
+    if (plan && w.next === 'home' && !w.errand) {
+      const other = plan.with !== undefined ? s.people[plan.with] : undefined;
+      if (plan.kind === 'tend' && other?.home !== undefined && s.buildings[other.home]) {
+        // In to sit with them.
+        w.inside = true;
+        w.doorstep = this.stepFor(s, s.buildings[other.home]);
+        return;
+      }
+      const focus = plan.kind === 'grieve' ? s.graves.find((g) => g.person === plan.with) : plan.at !== undefined && (plan.kind === 'pray' || plan.kind === 'help') ? s.buildings[plan.at] : undefined;
+      if (focus) {
+        const f = 'w' in focus ? placement(focus) : { cx: focus.x + 0.5, cy: focus.y + 0.5 };
+        const role = roleFor(p, ageOf(s, p), rolesOf(s));
+        // Kneeling to pray (if their art can kneel); standing at a grave or by the builders.
+        w.task = { kind: 'sit', fx: f.cx, fy: f.cy, seated: true, crouch: plan.kind === 'pray' && !ROUGH_STOOP.has(role) };
+        w.dir = faceTo(f.cx - w.x, f.cy - w.y, w.dir);
+        w.facing = facesRight(w.dir) ? 1 : -1;
+        return;
+      }
     }
     // Arrived somewhere to spend free time (children: their whole day is free time).
     const age = ageOf(s, p);
@@ -1175,9 +1281,40 @@ export class Walkers {
    * sweetheart's door. The nearest of each kind to home is likeliest, and the bigger the town,
    * the wider people spread around them, so a town doesn't all crowd round the one fire.
    */
-  private socialTarget(s: GameState, p: Person, now: number): { x: number; y: number } | null {
+  private socialTarget(s: GameState, p: Person, now: number): { x: number; y: number; end?: { x: number; y: number } } | null {
     const h = hashString(`${p.id}:${Math.floor(now / 20000)}`);
     const roll = h % 20;
+    // Wherever they've chosen to spend the evening (see sim/mind.ts).
+    const plan = todays(s, p);
+    if (plan) {
+      const other = plan.with !== undefined ? s.people[plan.with] : undefined;
+      const homeOf = (x?: Person) => (x?.home !== undefined ? s.buildings[x.home] : undefined);
+      const at = plan.at !== undefined ? s.buildings[plan.at] : undefined;
+      switch (plan.kind) {
+        case 'host': { const b = homeOf(p); if (b) return this.doorFor(s, b); break; }
+        case 'visit': case 'peace': case 'tend': { const b = homeOf(other); if (b) return this.near(s, this.doorFor(s, b), 1, h) ?? this.doorFor(s, b); break; }
+        case 'court': {
+          // The two of them, to the same quiet spot (by the water, if it's near).
+          const a = homeOf(p), b = homeOf(other);
+          if (a && b && other) {
+            const mid = { x: Math.round((a.x + b.x) / 2), y: Math.round((a.y + b.y) / 2) };
+            const k = hashString(`walk${Math.min(p.id, other.id)}:${s.day}`);
+            const spot = this.shoreSpot(s, mid, k) ?? this.near(s, mid, 4, k);
+            if (spot) return spot;
+          }
+          break;
+        }
+        case 'grieve': {
+          const grave = s.graves.find((g) => g.person === plan.with);
+          if (grave) return this.near(s, grave, 1, h) ?? { x: grave.x, y: grave.y };
+          const yard = s.buildings.find((b) => !b.removed && ['graveyard', 'pyre', 'skyplatform', 'tomb', 'landing', 'barrow'].includes(b.kind));
+          if (yard) return this.doorFor(s, yard);
+          break;
+        }
+        case 'pray': case 'help': case 'drink': if (at && !at.removed) return this.near(s, this.doorFor(s, at), 1.2, h) ?? this.doorFor(s, at); break;
+        case 'fire': return this.near(s, s.hearth, 2.6 + Math.sqrt(this.list.size) * 0.22, h);
+      }
+    }
     // Children go on playing near home.
     if (ageOf(s, p) < 12 && roll < 15) {
       const home = p.home !== undefined ? s.buildings[p.home] : undefined;

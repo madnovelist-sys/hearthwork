@@ -1,4 +1,5 @@
 // Making people: traits, trades, dreams and the drafts newcomers arrive from.
+import { freshNeeds } from './mind';
 import { inheritWays, keeps } from './culture';
 import { chance, int, pick, rand, weighted, type RngState } from './rng';
 import { familyName, givenName } from './names';
@@ -126,6 +127,7 @@ export function createPerson(s: GameState, d: PersonDraft, origin: Person['origi
     renown: d.patron ? 10 : 0,
     look: { skin: int(r, 0, 6), hair: int(r, 0, 5) }, // seven skin tones (see render/figures.ts), six hair colours
     memories: [],
+    needs: freshNeeds(),
   };
   s.people.push(p);
   return p;
@@ -160,6 +162,7 @@ export function childOf(s: GameState, mother: Person, father: Person | undefined
       hair: chance(r, 0.5) ? mother.look.hair : father?.look.hair ?? int(r, 0, 5),
     },
     memories: [],
+    needs: freshNeeds(),
   };
   s.people.push(p);
   mother.children.push(p.id);

@@ -12,6 +12,10 @@ import { nightAt, stopTimeToday } from '../src/game/sky';
 import { makeItem, passHeirlooms } from '../src/sim/items';
 import { killPerson } from '../src/sim/life';
 import { run } from './helpers';
+import { freshNeeds, mindDay } from '../src/sim/mind';
+import { feelingsOf, planOf, thoughtsOf } from '../src/sim/thoughts';
+import { bond, forgetIndex, touch } from '../src/sim/tales';
+import { present } from '../src/sim/world';
 
 describe('village life', () => {
   it('someone comes to lead, and leaders make laws', () => {
@@ -155,3 +159,92 @@ describe('design notes', () => {
     void passHeirlooms;
   });
 });
+
+describe('minds of their own', () => {
+  /** Two grown-ups in different homes, for setting up a scene. */
+  const pair = (s: ReturnType<typeof run>) => {
+    const grown = present(s).filter((p) => ageOf(s, p) >= 20 && ageOf(s, p) < 55 && p.home !== undefined && !p.sick && !p.injured && !p.courting);
+    const a = grown[0];
+    const b = grown.find((p) => p.home !== a.home && !p.parents.includes(a.id) && !a.parents.includes(p.id))!;
+    return [a, b];
+  };
+
+  it('everyone old enough chooses what to do with their evening, for reasons of their own', () => {
+    const s = run(17, 8);
+    mindDay(s);
+    const people = present(s).filter((p) => ageOf(s, p) >= 5);
+    expect(people.every((p) => p.plan && p.plan.day === s.day && p.plan.why.length > 3)).toBe(true);
+    const kinds = new Set(people.map((p) => p.plan!.kind));
+    expect(kinds.size).toBeGreaterThanOrEqual(4);
+    // And it reads as a sentence on their card.
+    expect(planOf(s, people[0])).toMatch(/^[A-Z].*\.$/);
+  });
+
+  it('a lonely friend comes visiting, and they grow closer', () => {
+    const s = run(17, 8);
+    const [a, b] = pair(s);
+    // b is a's only friend, and a homebody who's in of an evening.
+    for (const k of Object.keys(s.bonds ?? {})) if (k.split('-').map(Number).includes(a.id)) delete s.bonds![k];
+    forgetIndex(s);
+    touch(s, a, b, 60);
+    const before = bond(s, a, b)!.v;
+    a.traits = ['kind', 'homebody'];
+    b.traits = ['homebody', 'shy'];
+    // A mild summer's evening (in the cold, a lonely soul goes to the fire to warm up).
+    s.weather = { ...s.weather!, temp: 18, sky: 'clear' };
+    let visited = false;
+    for (let i = 0; i < 6 && !visited; i++) {
+      a.needs = { ...freshNeeds(), company: 0, rest: 100 };
+      b.needs = { ...freshNeeds(), rest: 20 };
+      s.day += 9;
+      mindDay(s);
+      visited = a.plan!.kind === 'visit' && a.plan!.with === b.id && b.plan!.kind === 'host';
+    }
+    expect(visited).toBe(true);
+    expect(bond(s, a, b)!.v).toBeGreaterThan(before);
+  });
+
+  it('the sick mend sooner with family sitting by them', () => {
+    const s = run(17, 20);
+    const parent = present(s).find((p) => p.children.some((c) => s.people[c]?.alive && s.people[c].away === undefined && ageOf(s, s.people[c]) >= 16))!;
+    const child = parent.children.map((c) => s.people[c]).find((c) => c.alive && ageOf(s, c) >= 16)!;
+    child.traits = ['kind', 'diligent'];
+    child.sick = undefined; child.injured = undefined; child.courting = undefined;
+    child.needs = { ...freshNeeds(), rest: 100 };
+    parent.sick = { until: s.day + 20, severity: 0.5 };
+    mindDay(s);
+    expect(`${child.plan!.kind}: ${child.plan!.why}`).toMatch(/^tend/);
+    expect(parent.sick.until).toBeLessThan(s.day + 20);
+    expect(thoughtsOf(s, child).some((t) => t.includes(parent.first) && /ill/.test(t))).toBe(true);
+  });
+
+  it('a kind soul goes to make peace over an old quarrel', () => {
+    const s = run(17, 8);
+    const [a, b] = pair(s);
+    touch(s, a, b, -70 - (bond(s, a, b)?.v ?? 0), 'the boundary stones');
+    a.traits = ['kind', 'content'];
+    const before = s.chronicle.length;
+    for (let i = 0; i < 15 && !s.chronicle.slice(before).some((e) => e.people.includes(a.id)); i++) {
+      a.needs = { ...freshNeeds(), rest: 100, company: 100 };
+      mindDay(s);
+    }
+    expect(s.chronicle.slice(before).some((e) => e.people.includes(a.id) && e.people.includes(b.id) && /peace|make up/.test(e.text))).toBe(true);
+  });
+
+  it('needs follow the weather and the stores, and show in how they feel', () => {
+    const s = run(17, 8);
+    const p = present(s).find((x) => ageOf(s, x) >= 20 && !x.sick && !x.injured)!;
+    s.weather = { ...s.weather!, temp: -12, sky: 'snow' };
+    s.stores.wood = 0;
+    p.needs = freshNeeds();
+    const warm = p.needs.warmth;
+    // (Laid up, so they can't go and warm up at the fire.)
+    p.sick = { until: s.day + 5, severity: 0.2 };
+    mindDay(s);
+    expect(p.plan!.kind).toBe('rest');
+    expect(p.needs.warmth).toBeLessThan(warm);
+    p.needs.warmth = 5;
+    expect(feelingsOf(s, p)).toMatch(/frozen|cold/i);
+  });
+});
+

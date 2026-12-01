@@ -26,10 +26,41 @@ const key = (a: number, b: number) => (a < b ? `${a}-${b}` : `${b}-${a}`);
 export function bond(s: GameState, a: Person, b: Person): Bond | undefined {
   return s.bonds?.[key(a.id, b.id)];
 }
-function touch(s: GameState, a: Person, b: Person, dv: number, why?: string): Bond {
+/**
+ * Who each person has a bond with (the bonds themselves, the same objects as in s.bonds), kept up
+ * to date as bonds are made; built when first asked for, and again after the yearly forgetting.
+ */
+const index = new WeakMap<object, Map<number, Map<number, Bond>>>();
+function indexOf(s: GameState): Map<number, Map<number, Bond>> {
+  const bonds = (s.bonds ??= {});
+  let ix = index.get(bonds);
+  if (!ix) {
+    ix = new Map();
+    for (const k of Object.keys(bonds)) {
+      const dash = k.indexOf('-'), a = +k.slice(0, dash), b = +k.slice(dash + 1);
+      (ix.get(a) ?? ix.set(a, new Map()).get(a)!).set(b, bonds[k]);
+      (ix.get(b) ?? ix.set(b, new Map()).get(b)!).set(a, bonds[k]);
+    }
+    index.set(bonds, ix);
+  }
+  return ix;
+}
+/** Everyone someone has a bond with, and the bond (don't change it here; use touch). */
+export function bondsOf(s: GameState, id: number): ReadonlyMap<number, Bond> {
+  return indexOf(s).get(id) ?? EMPTY;
+}
+const EMPTY: ReadonlyMap<number, Bond> = new Map();
+/** After bonds are deleted: the index is built afresh when next asked for. */
+export function forgetIndex(s: GameState) { if (s.bonds) index.delete(s.bonds); }
+
+export function touch(s: GameState, a: Person, b: Person, dv: number, why?: string): Bond {
   const bonds = (s.bonds ??= {});
   const k = key(a.id, b.id);
   const cur = bonds[k] ?? { v: 0, day: s.day, n: 0 };
+  if (!bonds[k]) {
+    const ix = index.get(bonds);
+    if (ix) { (ix.get(a.id) ?? ix.set(a.id, new Map()).get(a.id)!).set(b.id, cur); (ix.get(b.id) ?? ix.set(b.id, new Map()).get(b.id)!).set(a.id, cur); }
+  }
   cur.v = Math.max(-100, Math.min(100, cur.v + dv));
   if (why) cur.why = why;
   cur.day = s.day;
@@ -45,8 +76,13 @@ export function bondsYear(s: GameState) {
     const [a, b] = k.split('-').map(Number);
     const pa = s.people[a], pb = s.people[b];
     if (!pa?.alive || !pb?.alive || pa.left || pb.left) delete s.bonds[k];
-    else s.bonds[k].v *= 0.93; // feelings soften with the years
+    else {
+      s.bonds[k].v *= 0.93; // feelings soften with the years
+      // A nodding acquaintance that came to nothing is forgotten.
+      if (Math.abs(s.bonds[k].v) < 2.5) delete s.bonds[k];
+    }
   }
+  index.delete(s.bonds);
 }
 
 // ---------------------------------------------------------------------------

@@ -24,6 +24,7 @@ import { addBuilding, findSite, plannerDay } from './planner';
 import { questsDay, questsSeason } from './quests';
 import { makeRng, chance, int, pick } from './rng';
 import { familyName } from './names';
+import { mindDay } from './mind';
 import { DAYS_PER_SEASON, DAYS_PER_YEAR, type GameState, type Goals, type Settings } from './types';
 import { population, seasonIndex, yearOf } from './world';
 
@@ -134,6 +135,7 @@ export function stepDay(s: GameState) {
   weatherDay(s);
   economyDay(s);
   lifeDay(s);
+  mindDay(s);
   questsDay(s);
   plannerDay(s);
   plagueDay(s);

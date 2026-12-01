@@ -15,6 +15,7 @@ import { itemsOf, passHeirlooms, weddingKeepsake } from './items';
 import { moveIn } from './planner';
 import { chance, int, pick, rand } from './rng';
 import { DAYS_PER_YEAR, type GameState, type Person } from './types';
+import { needsMood } from './mind';
 import {
   ageOf, darkFactor, hasTrait, isBlessed, isCloseKin, objectPronoun, possessive, present, pronoun, residents,
   seasonIndex, tone,
@@ -261,6 +262,7 @@ export function lifeDay(s: GameState) {
     base += townMood(s, p) + placesMood(s, p);
     if (itemsOf(s, p.id).length) base += 3; // something of their family's to hold onto
     if (p.sick || p.injured) base -= 10;
+    base += needsMood(p);
     base += Math.min(10, (s.stores.goods / Math.max(1, people.length)) * 2);
     p.mood += (base - p.mood) * 0.02;
   }

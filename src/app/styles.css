@@ -272,3 +272,8 @@ body.panel-open .zoom { right: 444px; }
 .custom:first-of-type { border-top: 0; }
 .custom .what { flex: 1; min-width: 0; }
 .custom .btns { display: flex; flex-direction: column; gap: 4px; }
+
+/* A villager's card: what's on their mind. */
+.card .mind ul.thoughts { margin: 4px 0 0; padding-left: 18px; }
+.card .mind ul.thoughts li { margin: 2px 0; font-style: italic; }
+.card .mind .sub { margin-right: 2px; }

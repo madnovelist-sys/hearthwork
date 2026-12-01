@@ -1,6 +1,6 @@
 // The people of the settlement: a searchable list, and a card for whoever
 // (or whatever) is selected on the map.
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { actCost, bless } from '../sim/acts';
 import { landOf, waysPhrase } from '../sim/culture';
 import { BUILDING_LABEL } from '../sim/planner';
@@ -19,6 +19,8 @@ import { ERA_LABEL, discovery } from '../sim/ages';
 
 const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 import { PersonLink, RichText, ageText, when } from './format';
+import { feelingsOf, planOf, thoughtsOf } from '../sim/thoughts';
+import { view } from './view';
 
 type Filter = 'here' | 'yours' | 'away' | 'gone';
 
@@ -69,6 +71,34 @@ function status(s: GameState, p: Person): string {
   if (p.injured) bits.push('injured');
   if (p.pregnant) bits.push('expecting');
   return bits.join(' · ');
+}
+
+/**
+ * What's going on with them: what they're doing this moment (from the map), how they feel, what
+ * they mean to do with today's free time, and what's on their mind. Kept up to date while open.
+ */
+function Mind({ s, p }: { s: GameState; p: Person }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const now = view.renderer?.walkers.doing(s, p.id);
+  const today = planOf(s, p);
+  const thoughts = thoughtsOf(s, p);
+  return (
+    <section class="mind">
+      <h4>On their mind</h4>
+      {now && <div><span class="sub">Now:</span> {now}</div>}
+      <div><span class="sub">Feeling:</span> {feelingsOf(s, p)}</div>
+      {today && <div><span class="sub">This evening:</span> {today}</div>}
+      {thoughts.length > 0 && (
+        <ul class="thoughts">
+          {thoughts.map((t) => <li key={t}>{t}</li>)}
+        </ul>
+      )}
+    </section>
+  );
 }
 
 export function PersonCard({ id }: { id: number }) {
@@ -124,6 +154,7 @@ export function PersonCard({ id }: { id: number }) {
           {p.customs?.length ? `${landOf(s, p.land) ? '. ' : ''}Keeps ${waysPhrase(p.customs)}.` : '.'}
         </p>
       )}
+      {p.alive && p.away === undefined && <Mind s={s} p={p} />}
       <section>
         <h4>Dream</h4>
         <div>Wants {DREAM_LABEL[p.dream]}{p.dreamMet ? ' — and did.' : '.'}</div>

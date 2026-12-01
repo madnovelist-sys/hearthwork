@@ -6,6 +6,7 @@ import type { GameState } from '../sim/types';
 import { SAVE_VERSION } from '../sim/sim';
 import { ensureForest } from '../sim/forest';
 import { repairOcc } from '../sim/planner';
+import { migrateMind } from '../sim/mind';
 import { saveTextFile } from './files';
 
 const DB_NAME = 'hearthwork';
@@ -122,6 +123,7 @@ function migrate(s: GameState): GameState {
   s.settings.awayMinutes ??= 15;
   ensureForest(s.map);
   repairOcc(s);
+  migrateMind(s);
   s.laws ??= [];
   s.faiths ??= [];
   s.fortunes ??= [];
