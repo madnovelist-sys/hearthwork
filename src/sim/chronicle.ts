@@ -16,7 +16,8 @@ export function log(
   const entry: Entry = { id: s.nextId.entry++, day: s.day, kind, text, people, weight, yearName };
   // In a big place, the small doings of people the story isn't following go unrecorded (but
   // still happen, where they can be seen).
-  if (!worthRecording(s, people, weight) || (weight <= 2 && repeats(s, text))) {
+  // (Small doings told the same way are left out for a year, everyday scenes for three.)
+  if (!worthRecording(s, people, weight) || (weight <= 2 && repeats(s, text, kind === 'season' ? 3 : 1))) {
     stageEntry(s, entry, false);
     return entry;
   }
@@ -34,14 +35,15 @@ function shape(text: string): string {
   return text.replace(/\{[pf]:\d+\}/g, '#').replace(/\b[A-Z][a-z]+(?:\s[A-Z][a-z]+)*/g, '#').slice(0, 80);
 }
 
-function repeats(s: GameState, text: string): boolean {
+function repeats(s: GameState, text: string, years: number): boolean {
   const recent = (s.flags.recentShapes ??= []);
-  const sh = shape(text);
-  const cutoff = s.day - DAYS_PER_YEAR;
-  while (recent.length && recent[0][1] < cutoff) recent.shift();
-  if (recent.some(([x]) => x === sh)) return true;
+  // (An everyday scene is the same scene however it ends: what someone said, say.)
+  const sh = years > 1 ? shape(text).slice(0, 50) : shape(text);
+  while (recent.length && recent[0][1] < s.day - 3 * DAYS_PER_YEAR) recent.shift();
+  const cutoff = s.day - years * DAYS_PER_YEAR;
+  if (recent.some(([x, d]) => x === sh && d >= cutoff)) return true;
   recent.push([sh, s.day]);
-  if (recent.length > 300) recent.shift();
+  if (recent.length > 600) recent.shift();
   return false;
 }
 

@@ -249,7 +249,7 @@ export function mindDay(s: GameState) {
         break;
       case 'tend':
         if (o) {
-          if (o.sick) o.sick.until = Math.max(s.day + 1, o.sick.until - 1);
+          if (o.sick) { o.sick.until = Math.max(s.day + 1, o.sick.until - 1); o.sick.by = p.id; }
           if (o.injured) o.injured.until = Math.max(s.day + 1, o.injured.until - 1);
           o.health = Math.min(100, o.health + 1.5);
           n.rest = clamp(n.rest - 8);

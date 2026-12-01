@@ -14,7 +14,10 @@ import { boost } from './ages';
 import { consumption } from './economy';
 import { rand } from './rng';
 import { DAYS_PER_YEAR, type GameState, type JobId, type Party, type PersonDraft } from './types';
-import { ageOf, present } from './world';
+import { ageOf, present, seasonIndex } from './world';
+import { vary } from './telling';
+
+const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 
 type PartyShape = 'single' | 'couple' | 'family' | 'siblings' | 'elder' | 'caravan' | 'journeymen' | 'scholars' | 'pilgrims';
 
@@ -183,7 +186,9 @@ export function settleParty(s: GameState, party: Party, patron = false, quiet = 
     // Turn the first mention of each newcomer into a clickable name.
     let story = party.story;
     for (const p of created) story = story.replace(new RegExp(`\\b${p.first}\\b`), F(p.id));
-    log(s, 'arrival', `New arrivals: ${story}${fromLine(s, party, created)}`, ids, 3, created.length >= 4 ? `The Year the ${created[0].family}s Came` : undefined);
+    // (Told a little differently each time: "New arrivals:", "Newcomers came up the river path:"...)
+    const lead = vary(s, 'arrive', ['New arrivals:', 'Newcomers:', `Someone new in ${s.name}:`, 'Strangers came up the river path:', `That ${['spring', 'summer', 'autumn', 'winter'][seasonIndex(s.day)]}, new faces:`]);
+    log(s, 'arrival', `${lead} ${story}${fromLine(s, party, created)}`, ids, 3, created.length >= 4 ? `The Year the ${created[0].family}s Came` : undefined);
   }
   return created;
 }
@@ -238,7 +243,8 @@ export function arrivalsSeason(s: GameState) {
       const party = makeParty(s);
       // Those who came for the work have the trade for it.
       if (reason.job) for (const d of party.people) if (d.age >= 16 && chance(s.rng, 0.75)) d.skill = reason.job;
-      party.story = `${party.story} Word had reached ${party.people.length > 1 ? 'them' : party.people[0].first} that ${reason.why}.`;
+      const who = party.people.length > 1 ? 'them' : party.people[0].first;
+      party.story = `${party.story} ${vary(s, 'word', [`Word had reached ${who} that ${reason.why}.`, `${cap(who === 'them' ? 'they' : who)} had heard that ${reason.why}.`, `A trader had told ${who} that ${reason.why}.`, `It was said, down the river, that ${reason.why}.`])}`;
       settleParty(s, party);
     }
     expected -= 1;

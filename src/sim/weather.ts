@@ -7,6 +7,7 @@
 import { log } from './chronicle';
 import { chance, rand, range } from './rng';
 import { DAYS_PER_YEAR, type GameState, type Sky, type Weather } from './types';
+import { vary } from './telling';
 
 export type { Sky, Weather } from './types';
 
@@ -57,7 +58,12 @@ export function weatherDay(s: GameState) {
   const week = w.recent.reduce((a, b) => a + b, 0) / Math.max(1, w.recent.length);
   const wasIce = w.ice;
   w.ice = wasIce ? week < 1 : week < -3;
-  if (!wasIce && w.ice && chance(r, 0.4)) log(s, 'season', `The river froze over, hard enough that children slid across it to the far bank and back.`, [], 2);
+  if (!wasIce && w.ice && chance(r, 0.4)) log(s, 'season', vary(s, 'ice', [
+    'The river froze over, hard enough that children slid across it to the far bank and back.',
+    'The river froze from bank to bank. The fishers sat by the fire and mended nets.',
+    'Ice locked the river, and it boomed and creaked all night.',
+    'The river froze, and the children were on it before the grown-ups could say it wasn\'t safe.',
+  ]), [], 2);
 
   // Dry spells in the growing season.
   if (w.sky === 'rain' || w.sky === 'storm') w.dry = 0;
@@ -80,9 +86,19 @@ function startSpell(s: GameState, w: Weather, delta: number, days: number) {
   if (s.flags.spellSeason === seasonNo) return;
   s.flags.spellSeason = seasonNo;
   if (delta < -8 && season(s.day) === 3) {
-    log(s, 'season', `A bitter cold came down from the hills and stayed. Wells froze, and nobody went farther than the woodpile.`, [], 4, 'The Year of the Great Frost');
+    log(s, 'season', vary(s, 'frost', [
+      'A bitter cold came down from the hills and stayed. Wells froze, and nobody went farther than the woodpile.',
+      'The great cold came: the well rope froze stiff, and birds fell from the trees.',
+      `Frost such as nobody remembered. ${s.name} burned its fences to keep warm.`,
+      'A cold came that split stones. People slept in heaps round the fires, animals and all.',
+    ]), [], 4, 'The Year of the Great Frost');
   } else if (delta > 6) {
-    log(s, 'season', `A heat came over the valley that didn't break for days. People slept outside, and the old ones stayed in the shade.`, [], 3);
+    log(s, 'season', vary(s, 'heat', [
+      'A heat came over the valley that didn\'t break for days. People slept outside, and the old ones stayed in the shade.',
+      'The heat lay on the valley like a lid. The dogs dug holes to lie in, and so, nearly, did the people.',
+      'A burning stretch of days: the stream ran low, and work stopped at noon.',
+      'Day after day of heat. The barley yellowed early, and everyone was short-tempered.',
+    ]), [], 3);
   }
 }
 

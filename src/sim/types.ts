@@ -91,7 +91,7 @@ export interface Person {
   children: number[];
   home?: number;
   health: number;
-  sick?: { until: number; severity: number; plague?: boolean };
+  sick?: { until: number; severity: number; plague?: boolean; /** Who sat by the bed (sim/mind.ts). */ by?: number };
   injured?: { until: number };
   pregnant?: { due: number; father: number };
   /** Quest id while away from the settlement. */
@@ -507,6 +507,8 @@ export interface GameState {
     relics: number;
     knowledge: number;
     lastDeparture?: number;
+    /** Kinds of building whose first has been told of. */
+    firstBuilt?: string[];
     /** The next happening's number. */
     nextHappening?: number;
     /** The last few kinds of everyday moment, so they don't repeat. */

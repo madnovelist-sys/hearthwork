@@ -16,12 +16,14 @@ import { moveIn } from './planner';
 import { chance, int, pick, rand } from './rng';
 import { DAYS_PER_YEAR, type GameState, type Person } from './types';
 import { needsMood } from './mind';
+import { birthText, comingOfAgeText, courtshipText, epitaph, illnessText, injuryText, partingText, recoveryText, vary, weddingText } from './telling';
 import {
   ageOf, darkFactor, hasTrait, isBlessed, isCloseKin, objectPronoun, possessive, present, pronoun, residents,
-  seasonIndex, tone,
+  tone,
 } from './world';
 
 const YEAR = DAYS_PER_YEAR;
+const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 
 // ---------------------------------------------------------------------------
 // Death
@@ -126,19 +128,21 @@ function deathText(s: GameState, p: Person, cause: 'old' | 'illness' | 'injury' 
   const name = P(p.id);
   switch (cause) {
     case 'old':
-      return pick(s.rng, [
+      return vary(s, 'died-old', [
         `${name} died in ${possessive(p)} sleep at ${age}, after a long life.`,
         `${name} passed away at ${age}. ${s.stage === 'settlement' || s.stage === 'village' ? `Half the ${s.stage} came to see ${objectPronoun(p)} ${SEEN_OFF[s.traditions.dead?.custom ?? 'burial']}.` : `The whole street came out to see ${objectPronoun(p)} ${SEEN_OFF[s.traditions.dead?.custom ?? 'burial']}.`}`,
         `Old ${name} died quietly at ${age}, by the fire, in the middle of a story.`,
-      ]);
+        `${name} died at ${age}, an old ${p.sex === 'f' ? 'woman' : 'man'}, with the family round the bed.`,
+        `${name} was ${age}, and tired, and one winter morning did not wake.`,
+      ]) + epitaph(s, p);
     case 'illness':
       return t === 'grim'
         ? pick(s.rng, [`Fever took ${name} at ${age}. ${pronoun(p)[0].toUpperCase() + pronoun(p).slice(1)} burned for days before the end.`, `${name} coughed ${possessive(p)} way into the grave at ${age}.`])
-        : pick(s.rng, [`${name} died of a fever at ${age}.`, `Sickness took ${name} at ${age}.`]);
+        : vary(s, 'died-ill', [`${name} died of a fever at ${age}.`, `Sickness took ${name} at ${age}.`, `${name} did not get up from the sickbed. ${cap(pronoun(p))} was ${age}.`, `The fever took ${name}, at ${age}, after a hard few days.`, `${name} died at ${age}, of a sickness nobody could name.`]) + epitaph(s, p);
     case 'injury':
       return t === 'grim'
         ? `${name} died of ${possessive(p)} wounds at ${age}. The healer could do nothing but hold ${possessive(p)} hand.`
-        : `${name} was killed in an accident at ${age}.`;
+        : vary(s, 'died-hurt', [`${name} was killed in an accident at ${age}.`, `An accident took ${name}, at ${age}, without warning.`, `${name} died at ${age}, of a fall nobody saw.`]) + epitaph(s, p);
     case 'childbirth':
       return t === 'grim'
         ? `${name} bled out giving birth. ${pronoun(p)[0].toUpperCase() + pronoun(p).slice(1)} was ${age}.`
@@ -198,7 +202,7 @@ export function lifeDay(s: GameState) {
     // Illness.
     if (p.sick) {
       if (s.day >= p.sick.until) {
-        if (p.sick.severity > 0.9) log(s, 'recovery', `${P(p.id)} recovered from the fever, thinner but alive.`, [p.id], 2);
+        if (p.sick.severity > 0.9) log(s, 'recovery', recoveryText(s, p, p.sick.by), [p.id], 2);
         p.sick = undefined;
       } else {
         let d = p.sick.severity * (p.sick.plague ? 0.0055 : 0.0012) * dark;
@@ -224,7 +228,7 @@ export function lifeDay(s: GameState) {
       if (chance(s.rng, ill)) {
         const severity = rand(s.rng);
         p.sick = { until: s.day + int(s.rng, 5, 40), severity };
-        if (severity > 0.9) log(s, 'illness', `${P(p.id)} fell gravely ill.`, [p.id], 2);
+        if (severity > 0.9) log(s, 'illness', illnessText(s, p), [p.id], 2);
       }
       if (!hungry && p.health < 100) p.health = Math.min(100, p.health + 0.4);
     }
@@ -270,10 +274,7 @@ export function lifeDay(s: GameState) {
 
 function birthday(s: GameState, p: Person, age: number) {
   if (age === 16) {
-    log(s, 'comingOfAge', pick(s.rng, [
-      `${P(p.id)} came of age at sixteen.`,
-      `${P(p.id)} turned sixteen and was counted among the grown.`,
-    ]), [p.id], 1);
+    log(s, 'comingOfAge', comingOfAgeText(s, p), [p.id], 1);
     assignJobs(s);
   }
   if (p.job !== 'elder' && p.job !== 'child' && s.day - p.jobSince === YEAR * 20 && p.dream === 'craft' && !p.dreamMet) {
@@ -305,7 +306,7 @@ function injure(s: GameState, p: Person, dark: number) {
   const days = int(s.rng, 15, 90);
   p.injured = { until: s.day + days };
   p.health = Math.max(20, p.health - 30);
-  if (days >= 50) log(s, 'injury', `${P(p.id)} ${event}.`, [p.id], 2);
+  if (days >= 50) log(s, 'injury', injuryText(s, p, event), [p.id], 2);
 }
 
 // ---------------------------------------------------------------------------
@@ -351,11 +352,7 @@ function seekLove(s: GameState, p: Person, age: number) {
   const until = s.day + int(s.rng, 40, 320);
   p.courting = { with: match.id, since: s.day, until };
   match.courting = { with: p.id, since: s.day, until };
-  log(s, 'courtship', pick(s.rng, [
-    `${P(p.id)} and ${P(match.id)} were seen walking together by the river.`,
-    `${P(p.id)} began courting ${P(match.id)}.`,
-    `${P(match.id)} caught the eye of ${P(p.id)}, and the whole settlement noticed.`,
-  ]), [p.id, match.id], 1);
+  log(s, 'courtship', courtshipText(s, p, match), [p.id, match.id], 1);
 }
 
 function courtshipTick(s: GameState, p: Person) {
@@ -373,23 +370,19 @@ function courtshipTick(s: GameState, p: Person) {
     other.courting = undefined;
     p.mood -= 10;
     other.mood -= 10;
-    log(s, 'parting', pick(s.rng, [
-      `${P(p.id)} and ${P(other.id)} went their separate ways.`,
-      `It didn't work out between ${P(p.id)} and ${P(other.id)}.`,
-    ]), [p.id, other.id], 1);
+    log(s, 'parting', partingText(s, p, other), [p.id, other.id], 1);
   }
 }
 
 function wed(s: GameState, a: Person, b: Person) {
+  const since = a.courting?.since;
   a.courting = undefined;
   b.courting = undefined;
   a.spouse = b.id;
   b.spouse = a.id;
   a.mood += 30;
   b.mood += 30;
-  const season = seasonIndex(s.day);
-  const where = ['under the blossoming trees', 'in the long summer light', 'at the harvest fire', 'in the snow, by the hearth'][season];
-  log(s, 'wedding', `${P(a.id)} and ${P(b.id)} were wed ${where}.`, [a.id, b.id], 4, `The Year ${a.first} and ${b.first} Wed`);
+  log(s, 'wedding', weddingText(s, a, b, since), [a.id, b.id], 4, `The Year ${a.first} and ${b.first} Wed`);
   weddingKeepsake(s, a, b);
   for (const x of [a, b]) {
     if (x.dream === 'love' && !x.dreamMet) x.dreamMet = true;
@@ -429,12 +422,7 @@ function giveBirth(s: GameState, mother: Person) {
     child.faith = mother.faith ?? father?.faith; // children are raised in their parents' faith
     babies.push(child);
   }
-  const names = babies.map((b) => P(b.id));
-  const kind = (b: Person) => (b.sex === 'f' ? 'daughter' : 'son');
-  const parents = father ? `${P(mother.id)} and ${P(father.id)}` : P(mother.id);
-  const text = twins
-    ? `${parents} welcomed twins: ${names[0]} and ${names[1]}.`
-    : `${parents} welcomed a ${kind(babies[0])}, ${names[0]}.`;
+  const text = birthText(s, mother, father, babies);
   const people = [mother.id, ...(father ? [father.id] : []), ...babies.map((b) => b.id)];
   const lineage = babies[0].lineage ? 1 : 0;
   log(s, 'birth', text, people, (twins ? 5 : 2) + lineage, twins ? 'The Year of the Twins' : `The Year ${babies[0].first} Was Born`);

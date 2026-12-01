@@ -97,10 +97,25 @@ describe('weather, traditions, the Chronicle and tales', () => {
     const grudges = Object.values(s.bonds ?? {}).filter((b) => b.v < -10 && b.why);
     expect(grudges.length).toBeGreaterThan(0);
     const texts = s.chronicle.slice(from).filter((e) => e.kind === 'season').map((e) => e.text);
-    expect(texts.length).toBeGreaterThan(50);
+    expect(texts.length).toBeGreaterThan(25);
     expect(new Set(texts).size).toBe(texts.length); // no tale told word for word twice
+    // Nor the same everyday scene twice in a few years, however it ends.
+    const opening = (t: string) => t.replace(/\{[pf]:\d+\}/g, '#').replace(/\b[A-Z][a-z]+(?:\s[A-Z][a-z]+)*/g, '#').slice(0, 50);
+    expect(new Set(texts.map(opening)).size).toBe(texts.length);
     expect(texts.some((t) => / again/.test(t) || /since the business with/.test(t))).toBe(true);
   });
+
+  it('tells the things that keep happening in different ways, and no small scene over and over', () => {
+    const s = run(12345, 20);
+    const shape = (t: string) => t.replace(/\{[pf]:\d+\}/g, '#').replace(/\b[A-Z][a-z]+(?:\s[A-Z][a-z]+)*/g, '#').replace(/\d+/g, '9').slice(0, 40);
+    for (const kind of ['wedding', 'birth', 'courtship', 'recovery', 'illness'] as const) {
+      const told = s.chronicle.filter((e) => e.kind === kind);
+      if (told.length >= 8) expect(new Set(told.map((e) => shape(e.text))).size).toBeGreaterThanOrEqual(4);
+    }
+    const counts = new Map<string, number>();
+    for (const e of s.chronicle) counts.set(shape(e.text), (counts.get(shape(e.text)) ?? 0) + 1);
+    expect(Math.max(...counts.values())).toBeLessThan(16);
+  }, 60_000);
 });
 
 describe('culture, and walking', () => {

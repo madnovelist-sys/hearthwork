@@ -132,10 +132,14 @@ export function momentsDay(s: GameState) {
   const index = pick(s.rng, choices);
   const m = MOMENTS[index](s, people);
   if (!m) return;
-  // The same small moment doesn't happen to the same people twice in a few years.
-  const since = s.day - 8 * 360;
+  // The same small moment isn't told twice in a few years, whoever it happens to (nor the same
+  // people's moment in eight).
+  const shape = (t: string) => t.replace(/\{[pf]:\d+\}/g, '#').slice(0, 60);
+  const since = s.day - 8 * 360, lately = s.day - 4 * 360;
   for (let i = s.chronicle.length - 1; i >= 0 && s.chronicle[i].day >= since; i--) {
-    if (s.chronicle[i].kind === 'season' && s.chronicle[i].text === m.text) return;
+    const e = s.chronicle[i];
+    if (e.kind !== 'season') continue;
+    if (e.text === m.text || (e.day >= lately && shape(e.text) === shape(m.text))) return;
   }
   recent.push(index);
   if (recent.length > 5) recent.shift();

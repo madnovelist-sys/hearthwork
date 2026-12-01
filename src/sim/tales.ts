@@ -16,6 +16,7 @@ import { ruleForm } from './traditions';
 import { itemsOf } from './items';
 import { sitesOf } from './places';
 import { temperature } from './weather';
+import { kindnessDeeds } from './telling';
 
 // ---------------------------------------------------------------------------
 // Bonds: what two people are to each other, and why.
@@ -145,7 +146,7 @@ function says(s: GameState, p: Person, gist: 'refuse' | 'accuse' | 'joke' | 'reg
     offer: {
       generous: ['Take it. I have more than I need', "Here. Don't argue"],
       kind: ['Come in, the fire is warm', "You shouldn't be alone tonight"],
-      any: ['We look after each other here'],
+      any: ['We look after each other here', "You'd do the same for me", "It's nothing. Eat", 'Next time it will be me, and you can return it', "That's what neighbours are for", 'Hush. Sit down'],
     },
   };
   const bank = lines[gist];
@@ -323,14 +324,19 @@ const kindness: Scene = (s, ps) => {
   if (s.flags.hungerSince !== undefined) deeds.push(`${P(a.id)} shared ${his(a)} family's last bread with ${P(b.id)}'s children`);
   if (b.spouse === undefined && b.widowed !== undefined && s.day - b.widowed < DAYS_PER_YEAR * 2) deeds.push(`${P(a.id)} made sure ${P(b.id)} never ate alone that winter, after ${his(b)} loss`);
   if (b.job === a.job) deeds.push(`${P(a.id)} showed ${P(b.id)} a trick of the trade ${he(a)} had never shown anyone`);
-  deeds.push(`${P(a.id)} helped ${P(b.id)} rebuild a fallen wall, and wouldn't take anything for it`, `${P(a.id)} and ${P(b.id)} spent a whole evening at the fire, talking until the embers died`);
+  deeds.push(`${P(a.id)} helped ${P(b.id)} rebuild a fallen wall, and wouldn't take anything for it`, `${P(a.id)} and ${P(b.id)} spent a whole evening at the fire, talking until the embers died`, ...kindnessDeeds(s, a, b));
   const deed = choose(s, 'deed', deeds);
   let text: string;
   if (old && old.v < -20) {
     text = `${cap(deed)}. They had not spoken since the business with ${old.why ?? 'the old quarrel'}. ${says(s, a, 'offer')}, and something mended.`;
     touch(s, a, b, 45);
   } else if (old && old.v > 40) {
-    text = `${cap(deed)}, as ${he(a)} had for ${P(b.id)} before, and would again. People had stopped remarking on how close the two of them were.`;
+    text = `${cap(deed)}${choose(s, 'again', [
+      `, as ${he(a)} had for ${P(b.id)} before, and would again. People had stopped remarking on how close the two of them were.`,
+      `. It wasn't the first time, and it wouldn't be the last.`,
+      `. The two of them had been doing such things for each other for years.`,
+      `. Nobody remarked on it any more: that was how it was between them.`,
+    ])}`;
     touch(s, a, b, 8);
   } else {
     text = `${cap(deed)}. ${says(s, a, 'offer')}.`;

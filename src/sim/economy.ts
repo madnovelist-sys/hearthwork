@@ -11,6 +11,7 @@ import { hasLaw } from './society';
 import { boost } from './ages';
 import { guildRate } from './town';
 import { fieldsAsleep, firewoodPerPerson, temperature } from './weather';
+import { harvestText } from './telling';
 
 // Daily food per worker, by season: spring, summer, autumn, winter.
 const FOOD_RATE: Partial<Record<JobId, number[]>> = {
@@ -173,8 +174,8 @@ export function economySeason(s: GameState) {
   if (season === 3 && people.length) {
     const winterNeed = need * 90;
     const ratio = s.stores.food / Math.max(1, winterNeed);
-    if (ratio >= 1.6) log(s, 'harvest', `The harvest was rich. The stores were full going into winter, and there was dancing around the fire.`, [], 2);
-    else if (ratio < 0.7) log(s, 'harvest', `The harvest was thin. ${s.name} went into winter with too little in its stores.`, [], 3, 'The Lean Year');
+    if (ratio >= 1.6) log(s, 'harvest', harvestText(s, true), [], 2);
+    else if (ratio < 0.7) log(s, 'harvest', harvestText(s, false), [], 3, 'The Lean Year');
   }
 }
 

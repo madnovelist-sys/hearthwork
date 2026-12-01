@@ -304,7 +304,10 @@ function completeBuilding(s: GameState, b: Building) {
   }
   b.forPeople = undefined;
 
-  const firsts = s.buildings.filter((x) => x.kind === b.kind && x.built && !x.removed && x.id !== b.id).length === 0;
+  // (The first of its kind, told once: not again when the last one is pulled down and another built.)
+  const told = (s.flags.firstBuilt ??= []);
+  const firsts = !told.includes(b.kind) && s.buildings.filter((x) => x.kind === b.kind && x.built && !x.removed && x.id !== b.id).length === 0;
+  if (!told.includes(b.kind)) told.push(b.kind);
   const label = BUILDING_LABEL[b.kind].toLowerCase();
   const movers = s.people.filter((p) => p.alive && p.home === b.id && ageOf(s, p) >= 16);
   if ((b.kind === 'hut' || b.kind === 'house') && firsts && movers.length) {
