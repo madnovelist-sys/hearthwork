@@ -10,11 +10,12 @@ import { happeningsNow } from '../sim/scenes';
 import { hashString } from '../sim/rng';
 import { TERRAIN, TREE, type Building, type GameState, type Happening, type Person } from '../sim/types';
 import { ageOf, seasonIndex } from '../sim/world';
+import { snowOnGround } from '../sim/weather';
 import type { Item } from './items';
 import { placement, treeSpot } from './layout';
 import type { Glyph, HeldKind, PropKind } from './props';
 
-export type Act = 'stand' | 'crouch' | 'dance' | 'drum' | 'paint' | 'climb' | 'mourn' | 'talk' | 'bend' | 'bring';
+export type Act = 'stand' | 'crouch' | 'dance' | 'drum' | 'paint' | 'climb' | 'mourn' | 'talk' | 'bend' | 'bring' | 'slide' | 'throw';
 
 /** Someone's part in a happening. */
 export interface Part {
@@ -34,6 +35,8 @@ export interface Part {
   climbTo?: { x: number; y: number };
   /** One of the two carrying the bier. */
   bears?: boolean;
+  /** Sliding out onto the ice, to here and back. */
+  slideTo?: { x: number; y: number };
 }
 
 export interface Staged {
@@ -49,6 +52,8 @@ export interface Staged {
   lamps?: { x: number; y: number; dx: number; dy: number; t0: number }[];
   ripples?: { x: number; y: number; dx: number; dy: number; every: number; seed: number; skip: boolean }[];
   bier?: { x: number; y: number; bearers?: [number, number]; burn?: boolean; placed?: number };
+  /** Snowballs in the air: from, to, when thrown. */
+  balls?: { fx: number; fy: number; tx: number; ty: number; t0: number }[];
 }
 
 /** What the stage needs from the villagers on screen: their ground, and where they are. */
@@ -132,9 +137,11 @@ export class Stage {
     const people = s.people.filter((p) => p.alive && p.away === undefined && this.ground.has(p.id));
     if (going >= 1 + Math.floor(people.length / 70)) return false;
     const season = seasonIndex(s.day);
+    const tick = Math.floor(now / 5000);
+    // Winter: the children are out on the ice, or throwing snow at each other.
+    if ((s.weather?.ice || snowOnGround(s)) && hashString(`wg${tick}`) % 2 === 0 && this.winterGame(s, people, now, tick)) return true;
     const ways = kept.map((k) => ({ id: k.id, kind: EVERYDAY[k.id] })).filter((w): w is { id: string; kind: Happening['kind'] } => !!w.kind && (WHEN[w.id]?.includes(season) ?? true));
     if (!ways.length) return false;
-    const tick = Math.floor(now / 5000);
     const way = ways[hashString(`ev${tick}`) % ways.length];
     const busy = new Set(this.byPerson.keys());
     const keepers = people.filter((p) => p.customs?.includes(way.id) && ageOf(s, p) >= 14 && !p.sick && !p.injured && !busy.has(p.id) && !this.named.has(p.id)
@@ -478,6 +485,36 @@ export class Stage {
         set(a, { x: d.x, y: d.y }, 'bring', { x: placement(d.b).cx, y: placement(d.b).cy }, { item });
         break;
       }
+      case 'slide': {
+        // Along the bank, side by side, each with a run out onto the ice.
+        const start = shore(doorOf(a)?.b ? { x: doorOf(a)!.x, y: doorOf(a)!.y } : fire, 'sl');
+        if (!start) break;
+        st.cx = start.x; st.cy = start.y;
+        const bank = this.shores(s, start).slice(0, free.length * 2).filter((_, i) => i % 2 === 0);
+        free.forEach((p, i) => {
+          const sp = bank[i];
+          if (!sp) return;
+          // Out as far as the ice goes (two steps or so), not past the far bank.
+          let n = 0;
+          for (let k = 1; k <= 3; k++) {
+            const tt = s.map.terrain[Math.floor(sp.y + sp.wy * k) * s.map.w + Math.floor(sp.x + sp.wx * k)];
+            if (tt !== TERRAIN.WATER && tt !== TERRAIN.DEEP) break;
+            n = k;
+          }
+          if (!n) return;
+          set(p, sp, 'slide', { x: sp.x + sp.wx, y: sp.y + sp.wy }, { slideTo: { x: sp.x + sp.wx * (n - 0.3), y: sp.y + sp.wy * (n - 0.3) } });
+        });
+        break;
+      }
+      case 'snowball': {
+        const d = doorOf(a);
+        const c = this.highGround(s, d ?? fire) ?? by({ x: (d ?? fire).x + 1.5, y: (d ?? fire).y + 1 }, 2, 'sb');
+        if (!c) break;
+        st.cx = c.x; st.cy = c.y;
+        const spots = ring(c, 1.5, free.length, hash('sb') % 6);
+        free.forEach((p, i) => set(p, spots[i] ?? null, 'throw', c));
+        break;
+      }
       case 'mend': {
         if (!a) break;
         const d = byHouse(b ?? a);
@@ -553,6 +590,37 @@ export class Stage {
       if (score < bd) { bd = score; best = { x: x + 0.5, y: y + 0.5 }; }
     }
     return best;
+  }
+
+  /** Children out in the winter: sliding on the frozen river, or a snowball fight. */
+  private winterGame(s: GameState, people: Person[], now: number, tick: number): boolean {
+    const busy = new Set(this.byPerson.keys());
+    const kids = people.filter((p) => { const a = ageOf(s, p); return a >= 5 && a < 15 && !p.sick && !p.injured && !busy.has(p.id) && !this.named.has(p.id); });
+    if (kids.length < 2) return false;
+    const kind: Happening['kind'] = s.weather?.ice && hashString(`gk${tick}`) % 3 !== 0 ? 'slide' : snowOnGround(s) ? 'snowball' : 'slide';
+    const first = kids[hashString(`g1${tick}`) % kids.length];
+    // Their friends nearest home.
+    const home = first.home !== undefined ? s.buildings[first.home] : undefined;
+    const near = kids.filter((p) => p !== first).map((p) => { const b = p.home !== undefined ? s.buildings[p.home] : undefined; return { p, d: b && home ? Math.hypot(b.x - home.x, b.y - home.y) : 99 }; })
+      .sort((a, b) => a.d - b.d || a.p.id - b.p.id).slice(0, 2 + (hashString(`gn${tick}`) % 3)).map((x) => x.p);
+    const h: Happening = { id: -(this.nextEveryday + 1), kind, day: s.day, until: s.day, people: [first.id, ...near.map((p) => p.id)] };
+    const st = this.stage(s, h, now);
+    if (!st || st.parts.size < 2 || this.hidden(s, st.cx, st.cy)) return false;
+    this.nextEveryday++;
+    st.ends = now + 26_000 + (hashString(`ge${tick}`) % 8000);
+    this.staged.set(h.id, st);
+    return true;
+  }
+
+  /** A snowball thrown, from one child to another. */
+  throwBall(hid: number, from: { x: number; y: number }, now: number, thrower: number) {
+    const st = this.staged.get(hid);
+    if (!st) return;
+    const others = [...st.parts.entries()].filter(([id]) => id !== thrower);
+    if (!others.length) return;
+    const [, to] = others[hashString(`b${thrower}:${Math.floor(now / 100)}`) % others.length];
+    (st.balls ??= []).push({ fx: from.x, fy: from.y, tx: to.x + (((now >> 4) % 5) - 2) * 0.08, ty: to.y, t0: now });
+    if (st.balls.length > 8) st.balls.shift();
   }
 
   /**

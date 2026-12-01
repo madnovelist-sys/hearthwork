@@ -85,7 +85,7 @@ export interface Walker {
   /** The evening they set out on (the plan as it stood when they left; the day may turn meanwhile). */
   outing?: Plan;
   /** Their part in a happening (a feast, a wedding, a funeral...): which, and whether they're there yet. */
-  scene?: { hid: number; v: number; there: boolean; since: number; nextBend?: number };
+  scene?: { hid: number; v: number; there: boolean; since: number; nextBend?: number; throwAt?: number };
   /** How far off the ground they are, as a share of their height (up a tree, a hop in the dance). */
   lift?: number;
   alpha: number;
@@ -145,6 +145,8 @@ function sceneWords(s: GameState, h: Happening, part: Part, id: number, going: b
     case 'dance': return 'Dancing.';
     case 'snowman': return 'Building a snow giant.';
     case 'bring': return going ? `Taking something to ${n(1)}'s door.` : `At ${n(1)}'s door, with something for the house.`;
+    case 'slide': return going ? 'Off to slide on the frozen river.' : 'Sliding on the frozen river.';
+    case 'snowball': return going ? 'Off to throw snow at the others.' : 'In a snowball fight.';
     case 'mend': return first ? (going ? `On the way to help ${h.people[1] !== undefined ? n(1) : 'out'}.` : `Mending ${h.people[1] !== undefined ? `${n(1)}'s` : 'the'} house.`) : `Watching ${lead} mend the house.`;
   }
   return going ? 'On the way.' : 'Busy.';
@@ -210,6 +212,8 @@ export class Walkers implements Ground {
 
   /** How much people keep indoors (0..1, from the weather), and whether the fields lie fallow. */
   indoor = 0;
+  /** Freezing: people out in it hurry. */
+  chill = false;
   fieldsAsleep = false;
   frozen = false;
   get cold() { return this.indoor > 0.5; }
@@ -268,7 +272,7 @@ export class Walkers implements Ground {
         this.list.set(p.id, w);
       }
       const age = ageOf(s, p);
-      const speed = w.speed * (age < 10 ? 1.15 : age >= 60 ? 0.65 : 1);
+      const speed = w.speed * (age < 10 ? 1.15 : age >= 60 ? 0.65 : 1) * (this.chill ? 1.12 : 1);
       const stayIn = !!(p.sick || p.injured) || night > 0.55;
       // A leg ends; arriving home means going indoors.
       const arrive = () => {
@@ -642,6 +646,35 @@ export class Walkers implements Ground {
         w.moving = t > 1000 && t < 5000;
         w.stride += w.moving ? dt * 40 : 0;
         w.dir = faceTo(part.fx - part.x, part.fy - part.y, w.dir);
+        return;
+      }
+      case 'slide': {
+        if (!part.slideTo) break;
+        // A run, a long glide out on the ice (arms out), a moment there, and back to the bank.
+        const cycle = 5600 + (w.id % 5) * 300;
+        const u = ((t + w.id * 611) % cycle);
+        const out = Math.min(1, u / 1700), back = u > 2600 ? Math.min(1, (u - 2600) / (cycle - 2600)) : 0;
+        const k = (1 - (1 - out) * (1 - out)) * (1 - back);
+        w.x = part.x + (part.slideTo.x - part.x) * k;
+        w.y = part.y + (part.slideTo.y - part.y) * k;
+        // Gliding is still; walking back is stepping.
+        w.moving = back > 0 && back < 1;
+        if (w.moving) { w.stride += dt * 60; w.dir = faceTo(part.x - part.slideTo.x, part.y - part.slideTo.y, w.dir); }
+        else w.dir = faceTo(part.slideTo.x - part.x, part.slideTo.y - part.y, w.dir);
+        w.facing = facesRight(w.dir) ? 1 : -1;
+        return;
+      }
+      case 'throw': {
+        // Scoop up snow, and throw it at someone (who throws one back, sooner or later).
+        if (sc.throwAt !== undefined && now >= sc.throwAt) {
+          sc.throwAt = undefined;
+          this.stage.throwBall(part.hid, { x: w.x, y: w.y }, now, w.id);
+        }
+        if (now >= (sc.nextBend ?? 0)) {
+          sc.nextBend = now + STOOP_MS + 2200 + (hashString(`sn${w.id}:${Math.floor(now / 1000)}`) % 2600);
+          sc.throwAt = now + STOOP_MS;
+          this.stoop(w, now, false, { only: true });
+        }
         return;
       }
       case 'bend': {

@@ -54,7 +54,9 @@ export type HappeningKind =
   | 'midsummer' | 'first-snow' | 'masks' | 'lamps' | 'herd-fires' | 'dress-well'
   | 'wedding' | 'funeral' | 'naming'
   | 'bake' | 'paint' | 'weave' | 'basket' | 'smoke-fish' | 'drums' | 'riddles' | 'song' | 'story' | 'speech'
-  | 'climb' | 'dam' | 'skip-stones' | 'riverside' | 'quarrel' | 'dance' | 'snowman' | 'bring' | 'mend';
+  | 'climb' | 'dam' | 'skip-stones' | 'riverside' | 'quarrel' | 'dance' | 'snowman' | 'bring' | 'mend'
+  // Winter games (seen, not told): sliding on the frozen river, snowball fights.
+  | 'slide' | 'snowball';
 
 /** What someone means to do with the day's free time (see sim/mind.ts); `missed`: the friend they went to see wasn't in. */
 export interface Plan { kind: PlanKind; with?: number; at?: number; why: string; day: number; missed?: true }

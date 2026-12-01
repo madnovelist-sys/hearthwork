@@ -9,7 +9,7 @@ import { citizensReady, drawCitizen, facesRight, facesUs, handsOf, hasSheet, rol
 import { drawItem, hasArt, itemHeight, type Item } from './items';
 import { TREE_KEY, broadleafAtTile, buildingSprite, graveSprite, hasBuildingArt, onArtChange, realSprite, scaffoldSprite, treeSprite, type Sprite } from './sprites';
 import { STOOP_MS, Walkers, type Walker } from './walkers';
-import { fieldsAsleep, indoorShare, snowOnGround } from '../sim/weather';
+import { fieldsAsleep, indoorShare, snowOnGround, temperature } from '../sim/weather';
 import { Fauna, drawAnimal, drawBirds } from './fauna';
 import { drawAnimalArt } from './animal-art';
 import { groundReady, surface, type Surface } from './ground';
@@ -42,7 +42,8 @@ type Drawable =
   | { depth: number; kind: 'prop'; prop: PropKind; x: number; y: number; lit?: boolean; flip?: boolean; seed: number }
   | { depth: number; kind: 'bier'; x: number; y: number; up: number; burn: number; seed: number }
   | { depth: number; kind: 'lamp'; x: number; y: number; alpha: number; seed: number }
-  | { depth: number; kind: 'ripple'; x: number; y: number; t: number };
+  | { depth: number; kind: 'ripple'; x: number; y: number; t: number }
+  | { depth: number; kind: 'ball'; x: number; y: number; up: number; t: number };
 
 /** How long each frame of a work loop shows (ms). */
 const WORK_FRAME: Record<string, number> = { reap: 260, hoe: 290, 'draw-water': 320 };
@@ -102,6 +103,8 @@ export class Renderer {
   private embers: { x: number; y: number; vx: number; vy: number; life: number; max: number }[] = [];
   private sparkAcc = 0;
 
+  /** Cold enough to see people's breath. */
+  private chill = false;
   /** Resting, after dark: the hearth is banked to embers. */
   private banked = false;
 
@@ -189,12 +192,16 @@ export class Renderer {
     if (Math.abs(this.night - skyNight) < 0.002) this.night = skyNight;
     this.banked = !running && this.night >= 0.9;
     this.walkers.indoor = indoorShare(s);
+    // Cold enough to see your breath (and to hurry).
+    this.chill = temperature(s) < 2;
+    this.walkers.chill = temperature(s) < 0;
     this.walkers.fieldsAsleep = fieldsAsleep(s);
     this.walkers.frozen = !!s.weather?.ice;
     this.decor.update(s);
     this.walkers.obstacles.update(s, this.decor);
     if (running) {
       this.walkers.update(s, now, dt, this.night);
+      this.tread(s, now);
       this.fauna.update(s, this.walkers, now, dt, this.night, this.w, this.h, (sx, sy) => this.toGrid(sx, sy));
     }
     now = anim;
@@ -923,6 +930,8 @@ export class Renderer {
     if (part && !act) {
       const loop = (kind: SheetKind, ms: number) => ({ kind, frame: Math.floor(now / ms + w.id * 0.37) % 4, dip: 0, reach: 0 });
       if (part.act === 'dance' && hasSheet(role, 'dance')) return loop('dance', 220);
+      // Gliding on the ice, arms out for balance.
+      if (part.act === 'slide' && !w.moving && hasSheet(role, 'carry')) return { kind: 'carry', frame: 1, dip: 0, reach: 0 };
       if (part.act === 'climb') {
         if (hasSheet(role, 'climb')) return loop('climb', 260);
         if (hasSheet(role, 'carry')) return { kind: 'carry', frame: w.moving ? step : 1, dip: 0, reach: 0 };
@@ -1142,6 +1151,7 @@ export class Renderer {
     const selB = selection?.kind === 'building' ? selection.id : -1;
     const selP = selection?.kind === 'person' ? selection.id : -1;
     const roles = rolesOf(s);
+    this.drawPrints(now);
     for (const d of this.drawn) {
       if (d.kind === 'wall') { this.drawWall(s, d.x, d.y); continue; }
       if (d.kind === 'deck') { this.drawDeck(d.x, d.y, d.alongX, s.buildings[s.map.occ[d.y * s.map.w + d.x] - 1]?.id === selB); continue; }
@@ -1164,6 +1174,19 @@ export class Renderer {
         const c = this.toScreen(d.x, d.y);
         if (c.x < -30 || c.x > this.w + 30 || c.y < -40 || c.y > this.h + 30) continue;
         drawItem(g, d.item, c.x, c.y, tw / 64 * PERSON_PX, this.dpr, Math.max(0, d.alpha));
+        continue;
+      }
+      if (d.kind === 'ball') {
+        const c = this.toScreen(d.x, d.y);
+        const u = tw / 64 * PERSON_PX;
+        g.fillStyle = '#F7FAFC';
+        if (d.t < 1) { g.beginPath(); g.arc(c.x, c.y - d.up * u, Math.max(0.8, u * 0.045), 0, Math.PI * 2); g.fill(); }
+        else {
+          // Burst.
+          g.globalAlpha = 1 - (d.t - 1) / 0.4;
+          for (let i = 0; i < 5; i++) { const a = i * 1.26; g.beginPath(); g.arc(c.x + Math.cos(a) * u * 0.08 * (d.t - 0.6), c.y - d.up * u + Math.sin(a) * u * 0.05 * (d.t - 0.6), Math.max(0.6, u * 0.025), 0, Math.PI * 2); g.fill(); }
+          g.globalAlpha = 1;
+        }
         continue;
       }
       if (d.kind === 'prop' || d.kind === 'bier' || d.kind === 'lamp' || d.kind === 'ripple') {
@@ -1235,6 +1258,10 @@ export class Renderer {
         const frame = Math.floor(now / (age >= 60 ? 190 : 135) + d.id * 0.37) % 4;
         drawFigure(g, c.x, c.y, k, p, costumeOf(p, age, roles), { frame, facing: w.facing, moving: w.moving, age });
       }
+      // In among the barley: the crop in front of them over their legs, brushed aside round them.
+      if (!w.lift && tw >= 36) this.throughCrop(s, w, c.x, ground, height, now);
+      // A breath of mist in the cold air.
+      if (this.chill && w.alpha > 0.5 && tw >= 48) this.breath(c.x + (facesRight(w.dir) ? 1 : -1) * height * 0.13, c.y - height * (age < 12 ? 0.62 : 0.8), d.id, now, tw / 64);
       // Talking: a little speech bubble, passed back and forth between them (close up only).
       if (w.task?.kind === 'chat' && !w.moving && tw >= 70) this.drawTalk(c.x, c.y - height * 1.02, w.id, w.task.with, now, tw / 64);
       // Their part in a happening: something held (a drum, a straw mask, a baby, a lamp), and
@@ -1263,6 +1290,96 @@ export class Renderer {
       }
       g.globalAlpha = 1;
     }
+  }
+
+  /**
+   * Someone walking (or working) in standing barley: the barley rooted in front of them is drawn
+   * again over their legs, so they're in it rather than on it, and it leans away to either side of
+   * them, more while they're pushing through; it stands up again once they've gone.
+   */
+  private throughCrop(s: GameState, w: Walker, x: number, y: number, height: number, now: number) {
+    const tx = Math.floor(w.x), ty = Math.floor(w.y);
+    const b = s.buildings[s.map.occ[ty * s.map.w + tx] - 1];
+    if (!b || b.kind !== 'field' || !b.built) return;
+    const state = barleyState(s, b, snowOnGround(s));
+    if (state !== 'growing' && state !== 'ripe') return;
+    // Where it's been cut already, there's only stubble.
+    const at = harvestOf(s, b);
+    if (at > 0 && w.x < b.x + at * b.w) return;
+    const sprite = realSprite(BARLEY, 0, state);
+    if (!sprite) return;
+    const g = this.g;
+    const tall = height * (state === 'ripe' ? 0.62 : 0.42);
+    const half = height * 0.5;
+    const push = w.moving ? 0.34 : 0.14;
+    const bend = 0.035 * sway(b.x + 1, b.y + 1, now, 0.3);
+    const root = y + height * 0.12;
+    // In narrow strips either side of them, leaning most beside them and not at all at the edge,
+    // so the parted barley runs smoothly into the rest of the field.
+    const n = 5;
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < n; i++) {
+        const x0 = x + side * (i * half) / n, x1 = x + side * ((i + 1) * half) / n;
+        const lean = side * push * (1 - (i + 0.5) / n) ** 1.5;
+        g.save();
+        g.beginPath();
+        g.rect(Math.min(x0, x1) - 0.3, y - tall * (1 - 0.25 * i / n), Math.abs(x1 - x0) + 0.6, tall + height * 0.16);
+        g.clip();
+        g.translate(x, root);
+        g.transform(1, 0, lean, 1, 0, 0);
+        g.translate(-x, -root);
+        this.drawSprite(sprite, b.x + b.w, b.y + b.h, 1, 1, false, bend);
+        g.restore();
+      }
+    }
+  }
+
+  /** Footprints in the snow: where everyone's walked lately, left and right, fading as it snows on. */
+  private prints: { x: number; y: number; t: number }[] = [];
+  private lastStep = new Map<number, { x: number; y: number; side: number }>();
+  private tread(s: GameState, now: number) {
+    if (!snowOnGround(s)) {
+      if (this.prints.length) { this.prints = []; this.lastStep.clear(); }
+      return;
+    }
+    for (const w of this.walkers.list.values()) {
+      if (w.inside || w.alpha < 0.5 || !w.moving || w.lift) continue;
+      const last = this.lastStep.get(w.id);
+      if (last && Math.hypot(w.x - last.x, w.y - last.y) < 0.2) continue;
+      const side = last ? -last.side : 1;
+      // A little to the left or right of the way they're going.
+      const hx = w.hx ?? w.vx, hy = w.hy ?? w.vy, n = Math.hypot(hx, hy) || 1;
+      this.prints.push({ x: w.x - (hy / n) * 0.035 * side, y: w.y + (hx / n) * 0.035 * side, t: now });
+      this.lastStep.set(w.id, { x: w.x, y: w.y, side });
+    }
+    if (this.prints.length > 1400) this.prints.splice(0, this.prints.length - 1400);
+    while (this.prints.length && now - this.prints[0].t > 40_000) this.prints.shift();
+  }
+  private drawPrints(now: number) {
+    if (!this.prints.length) return;
+    const g = this.g;
+    const k = this.tw / 64;
+    g.fillStyle = 'rgb(126,142,164)';
+    for (const p of this.prints) {
+      const c = this.toScreen(p.x, p.y);
+      if (c.x < -5 || c.y < -5 || c.x > this.w + 5 || c.y > this.h + 5) continue;
+      g.globalAlpha = 0.32 * Math.max(0, 1 - (now - p.t) / 40_000);
+      g.beginPath(); g.ellipse(c.x, c.y, 1.1 * k, 0.55 * k, 0, 0, Math.PI * 2); g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+
+  /** A little cloud of breath, in the cold. */
+  private breath(x: number, y: number, id: number, now: number, k: number) {
+    const cycle = 2600 + (id % 7) * 130;
+    const t = ((now + id * 377) % cycle) / 1100;
+    if (t > 1) return;
+    const g = this.g;
+    const was = g.globalAlpha;
+    g.globalAlpha = was * (1 - t) * 0.55;
+    g.fillStyle = '#F4F7FA';
+    g.beginPath(); g.arc(x + t * 2.2 * k, y - t * 1.6 * k, (0.6 + t * 1.6) * k, 0, Math.PI * 2); g.fill();
+    g.globalAlpha = was;
   }
 
   /** What a happening sets out: its props, the bier (carried, or at rest), lamps, ripples. */
@@ -1296,6 +1413,13 @@ export class Renderer {
         const alpha = Math.min(1, t / 1.5) * Math.max(0, 1 - Math.max(0, t - 40) / 15);
         list.push({ depth: x + y - 0.5, kind: 'lamp', x, y, alpha: alpha * (night ? 1 : 0.8), seed: st.h.id * 7 + i });
       }
+    }
+    // Snowballs in flight, and a puff of snow where they land.
+    for (const b of st.balls ?? []) {
+      const t = (now - b.t0) / 650;
+      if (t < 0 || t > 1.4) continue;
+      const k = Math.min(1, t);
+      list.push({ depth: b.fx + (b.tx - b.fx) * k + b.fy + (b.ty - b.fy) * k + 0.6, kind: 'ball', x: b.fx + (b.tx - b.fx) * k, y: b.fy + (b.ty - b.fy) * k, up: t < 1 ? 0.55 + Math.sin(Math.PI * t) * 0.5 : 0.4, t });
     }
     for (const r of st.ripples ?? []) {
       const cycle = (now - st.start + r.seed * 97) % r.every;
@@ -1599,7 +1723,8 @@ export class Renderer {
         }
         if (d.kind !== 'sprite' || !d.b || !d.sprite.smoke.length || !d.b.built || d.b.burned || d.b.kind === 'hearth') continue;
         if (this.puffs.length > 260) break;
-        if (hashString(`${d.b.id}:${Math.floor(now / 260)}`) % 3) continue;
+        // (Every hearth indoors banked high in the cold: more smoke.)
+        if (hashString(`${d.b.id}:${Math.floor(now / 260)}`) % (this.chill ? 2 : 3)) continue;
         const [sx, sy] = d.sprite.smoke[0];
         // offset in tiles-at-zoom-1 pixels from the anchor (mirrored with the building)
         const ox = (sx - d.sprite.ax) / d.sprite.tilePx * BASE_TW * (d.fit ?? 1) * (d.flip ? -1 : 1);
